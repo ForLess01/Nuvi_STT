@@ -13,9 +13,11 @@ public enum InjectionResult: Sendable {
 ///
 /// Order of attempts:
 ///   1. Direct Accessibility insertion when the focused element supports it.
-///   2. Direct Unicode typing into a focused editable element.
-///   3. Clipboard fallback only after a trusted AX inspection establishes that
-///      the target is not a secure field.
+///   2. Direct Unicode typing into a focused editable element (and secure fields).
+///   3. Clipboard paste (with restore) for web targets and non-secure custom
+///      canvas/terminal containers after trusted AX inspection confirms safety.
+///   4. Clipboard-only fallback when focus is on a non-text control or excluded
+///      system shell (e.g. Finder, Dock, System Settings).
 public enum TextInjector {
     struct LiveRevision: Equatable {
         let backspaceCount: Int
@@ -428,6 +430,13 @@ public enum TextInjector {
         }
 
         guard valid() else { return .manualFallback("Focused target changed — nothing was copied") }
+        if shouldPasteIntoNonEditableTarget(frontmost: frontmost, focusedRole: role) {
+            NSLog("Nuvi/inject: custom canvas/container target → clipboard paste (frontmost=\(frontmost), role=\(role))")
+            return pasteAttemptResult(
+                didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard),
+                targetName: "focused app"
+            )
+        }
         writeClipboardOnly(text)
         NSLog("Nuvi/inject: no editable target → clipboard")
         return .clipboardOnly("Copied to clipboard — no text field focused")
@@ -982,6 +991,46 @@ public enum TextInjector {
         "com.anthropic.claudefordesktop",
         "com.google.antigravity",
         "com.google.antigravity-ide"
+    ]
+
+    /// Custom-rendered editors, GPU terminals, and Electron views frequently
+    /// expose a generic container AX role rather than `AXTextArea`, yet accept
+    /// standard `⌘V` paste at their caret.
+    ///
+    /// Called only after trusted AX inspection has already established a
+    /// non-secure focused element and ruled out direct AX insertion.
+    static func shouldPasteIntoNonEditableTarget(
+        frontmost: String,
+        focusedRole: String
+    ) -> Bool {
+        guard !frontmost.isEmpty, frontmost != "?" else { return false }
+        guard !nonTextApplicationBundleIdentifiers.contains(frontmost) else { return false }
+        return canvasContainerRoles.contains(focusedRole)
+    }
+
+    private static let nonTextApplicationBundleIdentifiers: Set<String> = [
+        "com.apple.finder",
+        "com.apple.dock",
+        "com.apple.loginwindow",
+        "com.apple.controlcenter",
+        "com.apple.notificationcenterui",
+        "com.apple.systempreferences",
+        "com.apple.SystemSettings",
+        "com.apple.ScreenSaver.Engine",
+        "com.apple.WindowServer",
+        "com.nuvi.app"
+    ]
+
+    private static let canvasContainerRoles: Set<String> = [
+        "AXWindow",
+        "AXGroup",
+        "AXScrollArea",
+        "AXUnknown",
+        "AXApplication",
+        "AXSplitGroup",
+        "AXSheet",
+        "AXLayoutArea",
+        "AXGenericElement"
     ]
 
     @discardableResult
