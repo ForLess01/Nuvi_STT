@@ -517,4 +517,66 @@ final class TextInjectorTests: XCTestCase {
             .inserted
         )
     }
+
+    func testCustomCanvasAndTerminalContainersUseClipboardPasteFallback() {
+        let targets: [(String, String)] = [
+            ("dev.rendo.rulo", "AXUnknown"),
+            ("dev.rendo.rulo", "AXWindow"),
+            ("com.mitchellh.ghostty", "AXGroup"),
+            ("dev.zed.Zed", "AXGroup"),
+            ("com.microsoft.VSCode", "AXScrollArea"),
+            ("org.alacritty", "AXApplication"),
+            ("net.kovidgoyal.kitty", "AXSplitGroup"),
+            ("com.github.wez.wezterm", "AXGenericElement")
+        ]
+        for (bundle, role) in targets {
+            XCTAssertTrue(
+                TextInjector.shouldPasteIntoNonEditableTarget(frontmost: bundle, focusedRole: role),
+                "Expected paste fallback for \(bundle) with role \(role)"
+            )
+        }
+    }
+
+    func testNonTextSystemAppsAndNonTextControlsNeverUseCanvasPasteFallback() {
+        let excludedApps = [
+            "com.apple.finder",
+            "com.apple.dock",
+            "com.apple.loginwindow",
+            "com.apple.controlcenter",
+            "com.apple.notificationcenterui",
+            "com.apple.systempreferences",
+            "com.apple.SystemSettings",
+            "com.nuvi.app",
+            "",
+            "?"
+        ]
+        for bundle in excludedApps {
+            XCTAssertFalse(
+                TextInjector.shouldPasteIntoNonEditableTarget(frontmost: bundle, focusedRole: "AXWindow"),
+                "System shell or unknown app \(bundle) must never receive canvas paste fallback"
+            )
+        }
+
+        let nonTextControls = [
+            "AXButton",
+            "AXCheckBox",
+            "AXRadioButton",
+            "AXSlider",
+            "AXMenuItem",
+            "AXMenu",
+            "AXTab",
+            "AXTable",
+            "AXOutline",
+            "AXStaticText",
+            "AXLink",
+            "AXImage",
+            "AXToolbar"
+        ]
+        for role in nonTextControls {
+            XCTAssertFalse(
+                TextInjector.shouldPasteIntoNonEditableTarget(frontmost: "dev.rendo.rulo", focusedRole: role),
+                "Non-text AX control \(role) must fall back to clipboardOnly, not Cmd+V"
+            )
+        }
+    }
 }
