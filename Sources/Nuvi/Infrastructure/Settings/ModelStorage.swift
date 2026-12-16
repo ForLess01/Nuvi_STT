@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import os
 #if canImport(WhisperKit)
 import WhisperKit
 #endif
@@ -77,6 +78,34 @@ public enum ModelStorage {
 #endif
     }
 
+    /// Reclaims transient directories left behind by previous Nuvi processes
+    /// (crashes, forced kills, or app quits where async `deinit` did not finish).
+    /// Entries owned by the active process carry `keepingSessionPrefix` and are
+    /// never touched, so concurrent downloads or readers remain safe.
+    nonisolated static func reclaimOrphanedArtifacts(
+        in workspace: URL,
+        keepingSessionPrefix sessionPrefix: String
+    ) {
+        guard !sessionPrefix.isEmpty else { return }
+        let manager = FileManager.default
+        for bucket in ["Readers", "Publications", "SDKAttempts"] {
+            let directory = workspace.appendingPathComponent(bucket, isDirectory: true)
+            guard let entries = try? manager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil,
+                options: []
+            ) else { continue }
+            for entry in entries where !entry.lastPathComponent.hasPrefix(sessionPrefix) {
+                do {
+                    try manager.removeItem(at: entry)
+                } catch {
+                    NSLog("Nuvi: Could not reclaim orphaned model artifact %@: %@",
+                          entry.lastPathComponent, error.localizedDescription)
+                }
+            }
+        }
+    }
+
 }
 
 /// A private, independently copied read view. Native models and in-flight
@@ -84,6 +113,7 @@ public enum ModelStorage {
 final class ModelReadSnapshot: @unchecked Sendable {
     let directory: URL
     private let ownedRoot: URL
+    private let cleanedUp = OSAllocatedUnfairLock(initialState: false)
 #if canImport(WhisperKit)
     var whisperTokenizer: (any WhisperTokenizer)?
 #endif
@@ -91,7 +121,27 @@ final class ModelReadSnapshot: @unchecked Sendable {
         self.directory = directory
         self.ownedRoot = ownedRoot
     }
+
+    private func claimCleanup() -> Bool {
+        cleanedUp.withLock { alreadyCleaned in
+            guard !alreadyCleaned else { return false }
+            alreadyCleaned = true
+            return true
+        }
+    }
+
+    /// Synchronously deletes the owned read snapshot during app termination so
+    /// normal quits do not leave orphaned multi-hundred-MB copies on disk.
+    func cleanupSynchronously() {
+        guard claimCleanup() else { return }
+        let root = ownedRoot
+        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        do { try FileManager.default.removeItem(at: root) }
+        catch { NSLog("Nuvi: Could not remove model read snapshot on shutdown: %@", error.localizedDescription) }
+    }
+
     deinit {
+        guard claimCleanup() else { return }
         let root = ownedRoot
         DispatchQueue.global(qos: .utility).async {
             do { try FileManager.default.removeItem(at: root) }

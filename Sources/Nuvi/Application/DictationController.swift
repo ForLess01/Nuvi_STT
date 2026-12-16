@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import AppKit
 import Combine
+import os
 
 /// Use-case orchestrator. Wires microphone → transcription engine → text
 /// injection, and publishes the state/level/transcript the UI observes.
@@ -300,9 +301,16 @@ public final class DictationController: ObservableObject {
     private let silenceDurationThreshold: () -> TimeInterval
     private let duckAudioDuringDictation: () -> Bool
     private let completionScheduler: CompletionFeedbackScheduling
+    private struct PrewarmOperation {
+        let token: UUID
+        let key: String
+        let task: Task<Void, Error>
+    }
+
     private var session: Task<Void, Never>?
     private var sessionID: UUID?
     private var preparedConfiguration: String?
+    private var prewarmOperation: PrewarmOperation?
     private var stopRequested = false
     private var completionCancellation: AnyCancellable?
     private var completionToken: UUID?
@@ -415,9 +423,48 @@ public final class DictationController: ObservableObject {
     }
 
     private func apply(engine: TranscriptionEngine, configurationID: String) {
+        cancelPrewarm()
         self.engine = engine
         engineConfigurationID = configurationID
         preparedConfiguration = nil
+    }
+
+    /// Proactively warms the active engine in the background so the first
+    /// Push-to-Talk press opens the microphone immediately without waiting for
+    /// CoreML model compilation. Coalesces with `start()` if dictation begins
+    /// while warm-up is still in flight.
+    public func prewarm(locale: String? = nil) {
+        guard session == nil else { return }
+        let resolvedLocale = locale ?? SettingsStore.shared.localeIdentifier
+        let key = "\(engineConfigurationID)|\(resolvedLocale)"
+        guard preparedConfiguration != key else { return }
+        if prewarmOperation?.key == key { return }
+
+        cancelPrewarm()
+        let token = UUID()
+        let targetEngine = engine
+        let task = Task { @MainActor [weak self] in
+            let timing = AudioPhaseTiming("engine_prewarm", owner: key)
+            defer {
+                timing.finish()
+                if let self, self.prewarmOperation?.token == token {
+                    self.prewarmOperation = nil
+                }
+            }
+            NSLog("Nuvi/session: pre-warming engine=\(targetEngine.identifier), locale=\(resolvedLocale)")
+            try await targetEngine.prepare(locale: Locale(identifier: resolvedLocale))
+            try Task.checkCancellation()
+            guard let self else { return }
+            if "\(self.engineConfigurationID)|\(resolvedLocale)" == key {
+                self.preparedConfiguration = key
+            }
+        }
+        prewarmOperation = PrewarmOperation(token: token, key: key, task: task)
+    }
+
+    internal func cancelPrewarm() {
+        prewarmOperation?.task.cancel()
+        prewarmOperation = nil
     }
 
     private func applyPendingEngineIfNeeded() {
@@ -580,10 +627,7 @@ public final class DictationController: ObservableObject {
             let locale = SettingsStore.shared.localeIdentifier
             let preparationKey = "\(engineConfigurationID)|\(locale)"
             if preparedConfiguration != preparationKey {
-                NSLog("Nuvi/session: preparing engine=\(engine.identifier), locale=\(locale)")
-                let timing = AudioPhaseTiming("engine_prepare", owner: id.uuidString)
-                defer { timing.finish() }
-                try await engine.prepare(locale: Locale(identifier: locale))
+                try await ensureEnginePrepared(forKey: preparationKey, locale: locale, ownedBy: id)
                 guard ownsSession(id), !Task.isCancelled else {
                     reset(ownedBy: id)
                     return
@@ -628,9 +672,9 @@ public final class DictationController: ObservableObject {
             var liveTranscript = LiveTranscriptAssembler(protectsUnfinalizedSegments: isLive)
             for try await event in engine.transcribe(buffers, reportingPartials: isLive) {
                 guard ownsSession(id), !Task.isCancelled else { return }
+                guard let assembled = liveTranscript.consume(event) else { continue }
                 hasSpokenInCurrentSession = true
                 cancelSilenceTimer()
-                guard let assembled = liveTranscript.consume(event) else { continue }
                 transcript = assembled
                 if isLive {
                     try await updateLiveInsertion(with: assembled, ownedBy: id)
@@ -648,6 +692,71 @@ public final class DictationController: ObservableObject {
             reset(ownedBy: id)
         } catch {
             fail(Self.describe(error), ownedBy: id)
+        }
+    }
+
+    private func ensureEnginePrepared(
+        forKey preparationKey: String,
+        locale: String,
+        ownedBy id: UUID
+    ) async throws {
+        if let activePrewarm = prewarmOperation {
+            if activePrewarm.key == preparationKey {
+                NSLog("Nuvi/session: awaiting in-flight pre-warm for engine=\(engine.identifier), locale=\(locale)")
+                let timing = AudioPhaseTiming("engine_prepare_coalesced", owner: id.uuidString)
+                defer { timing.finish() }
+                try await Self.awaitWithoutCancelling(activePrewarm.task)
+                return
+            }
+            cancelPrewarm()
+        }
+        NSLog("Nuvi/session: preparing engine=\(engine.identifier), locale=\(locale)")
+        let timing = AudioPhaseTiming("engine_prepare", owner: id.uuidString)
+        defer { timing.finish() }
+        try await engine.prepare(locale: Locale(identifier: locale))
+    }
+
+    /// Awaits a background warm-up task while honoring cancellation of the
+    /// current dictation session without aborting the background warm-up itself,
+    /// so the very next Push-to-Talk starts instantly.
+    private static func awaitWithoutCancelling(_ task: Task<Void, Error>) async throws {
+        struct AwaitState {
+            var continuation: CheckedContinuation<Void, Error>?
+            var result: Result<Void, Error>?
+        }
+        let state = OSAllocatedUnfairLock(initialState: AwaitState())
+        let complete: @Sendable (Result<Void, Error>) -> Void = { outcome in
+            let continuation: CheckedContinuation<Void, Error>? = state.withLock { s in
+                guard s.result == nil else { return nil }
+                s.result = outcome
+                let pending = s.continuation
+                s.continuation = nil
+                return pending
+            }
+            continuation?.resume(with: outcome)
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let immediate: Result<Void, Error>? = state.withLock { s in
+                    if let existing = s.result { return existing }
+                    s.continuation = continuation
+                    return nil
+                }
+                if let immediate {
+                    continuation.resume(with: immediate)
+                    return
+                }
+                Task {
+                    do {
+                        try await task.value
+                        complete(.success(()))
+                    } catch {
+                        complete(.failure(error))
+                    }
+                }
+            }
+        } onCancel: {
+            complete(.failure(CancellationError()))
         }
     }
 
@@ -837,7 +946,7 @@ public final class DictationController: ObservableObject {
                 : reason
             let guidance = tr(
                 "Audio Ducking is unavailable. Disable Audio Ducking or select a supported microphone.",
-                "La atenuación de audio no está disponible. Desactivá Audio Ducking o seleccioná un micrófono compatible."
+                "La atenuación de audio no está disponible. Desactiva Audio Ducking o selecciona un micrófono compatible."
             )
             return .nativeDuckingUnavailable(
                 detail.isEmpty ? guidance : "\(guidance) \(detail)"

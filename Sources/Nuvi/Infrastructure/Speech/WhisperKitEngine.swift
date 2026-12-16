@@ -192,6 +192,16 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
         }
     }
 
+    private final class SendableWhisperBox: @unchecked Sendable {
+        let pipe: WhisperKit
+        let snapshot: ModelReadSnapshot?
+
+        init(pipe: WhisperKit, snapshot: ModelReadSnapshot?) {
+            self.pipe = pipe
+            self.snapshot = snapshot
+        }
+    }
+
     public func transcribe(
         _ audio: AsyncStream<AVAudioPCMBuffer>,
         reportingPartials: Bool
@@ -202,12 +212,15 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
             return AsyncThrowingStream { $0.finish(throwing:
                 TranscriptionError.engineUnavailable("WhisperKit not prepared")) }
         }
-        let snapshot = modelSnapshot
+        // SpeechStreamSessions.whisper invokes `decode` strictly sequentially
+        // from one consumer task, so sharing `pipe` across the closure boundary
+        // does not introduce concurrent access.
+        let box = SendableWhisperBox(pipe: pipe, snapshot: modelSnapshot)
         let options = DecodingOptions(language: languageCode)
         return SpeechStreamSessions.whisper(audio: audio, cadence: Self.liveCadenceSamples(for: modelName)) {
             samples in
-            defer { withExtendedLifetime(snapshot) {} }
-            return Self.joinedText(try await pipe.transcribe(audioArray: samples, decodeOptions: options))
+            defer { withExtendedLifetime(box.snapshot) {} }
+            return Self.joinedText(try await box.pipe.transcribe(audioArray: samples, decodeOptions: options))
         }
     }
 

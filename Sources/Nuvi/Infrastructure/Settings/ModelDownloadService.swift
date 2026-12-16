@@ -158,8 +158,13 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     }
     private var readSnapshots: [String: WeakSnapshot] = [:]
     private var modelRevisions: [String: Int] = [:]
+    /// Unique prefix for transient workspace directories owned by this process.
+    /// Startup reclamation removes only entries from prior processes that do not
+    /// share this prefix, eliminating any race with concurrent downloads/readers.
+    internal let sessionPrefix = "s-\(UUID().uuidString)-"
     /// Retained because SDK cancellation does not expose joinable child I/O.
-    /// These roots are never re-used, published, scanned, or auto-deleted.
+    /// These roots are never re-used, published, scanned, or auto-deleted
+    /// within the current process; subsequent launches reclaim them safely.
     private(set) var retainedSDKRoots: [URL] = []
 #if canImport(WhisperKit)
     private var whisperTokenizers: [String: any WhisperTokenizer] = [:]
@@ -448,7 +453,10 @@ public final class ModelDownloadService: NSObject, ObservableObject {
                         self.failDownload(
                             modelId: modelId,
                             token: token,
-                            message: "No se pudo descargar \(model.name): \(error.localizedDescription)"
+                            message: tr(
+                                "Could not download \(model.name): \(error.localizedDescription)",
+                                "No se pudo descargar \(model.name): \(error.localizedDescription)"
+                            )
                         )
                     }
                 }
@@ -495,7 +503,10 @@ public final class ModelDownloadService: NSObject, ObservableObject {
                         self.failDownload(
                             modelId: modelId,
                             token: token,
-                            message: "No se pudo descargar \(model.name): \(error.localizedDescription)"
+                            message: tr(
+                                "Could not download \(model.name): \(error.localizedDescription)",
+                                "No se pudo descargar \(model.name): \(error.localizedDescription)"
+                            )
                         )
                     }
                 }
@@ -524,10 +535,51 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         }
     }
 
+    /// Returns `true` only when the configured local engine already has every
+    /// required model bundle (and, for WhisperKit, a cached `tokenizer.json`)
+    /// on disk. Startup pre-warming checks this first so launching Nuvi never
+    /// triggers an unexpected download or Speech Recognition permission prompt.
+    nonisolated static func isLocallyReadyForPrewarm(
+        configuration: TranscriptionConfiguration,
+        whisperBase: URL? = nil,
+        parakeetBase: URL? = nil
+    ) -> Bool {
+        let normalized = configuration.normalized
+        switch normalized.engine {
+        case .auto, .speechAnalyzer:
+            return false
+        case .parakeet:
+            let version = normalized.modelID.contains("v2") ? "v2" : "v3"
+            return isCompleteParakeetModel(version: version, root: parakeetBase)
+        case .whisperKit:
+            guard let resolvedWhisperBase = whisperBase ?? (try? ModelStorage.whisperKitBase(create: false)) else {
+                return false
+            }
+            let canonical = ModelStorage.whisperModelDirectory(modelID: normalized.modelID, base: resolvedWhisperBase)
+            guard isCompleteWhisperModel(at: canonical),
+                  let workspace = try? ModelStorage.downloadWorkspace(whisperBase: whisperBase) else {
+                return false
+            }
+            var tokenizerCandidates: [URL] = [
+                workspace.appendingPathComponent("Tokenizers/\(normalized.modelID)"),
+                canonical
+            ]
+#if canImport(WhisperKit)
+            if let variant = whisperVariant(for: normalized.modelID) {
+                let relative = "models/" + ("openai/whisper-" + variant.description)
+                tokenizerCandidates.append(resolvedWhisperBase.appendingPathComponent(relative))
+            }
+#endif
+            return tokenizerCandidates.contains { directory in
+                hasNonEmptyRegularFile(at: directory.appendingPathComponent("tokenizer.json"))
+            }
+        }
+    }
+
     private func downloadAndPublish(model: AppModel, token: UUID, progress: @escaping (Double) -> Void) async throws {
         let workspace = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
-        let providerRoot = workspace.appendingPathComponent("SDKAttempts/\(token.uuidString)")
-        let publicationRoot = workspace.appendingPathComponent("Publications/\(token.uuidString)")
+        let providerRoot = workspace.appendingPathComponent("SDKAttempts/\(sessionPrefix)\(token.uuidString)")
+        let publicationRoot = workspace.appendingPathComponent("Publications/\(sessionPrefix)\(token.uuidString)")
         let canonical = try canonicalDirectory(for: model)
         let tokenizerCache = workspace.appendingPathComponent("Tokenizers/\(model.id)")
         let tokenizerPublication = publicationRoot.appendingPathComponent("tokenizer-cache")
@@ -670,7 +722,15 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         let canonical = try canonicalDirectory(for: model)
         var ready = await Task.detached(priority: .utility) { Self.isComplete(model, directory: canonical) }.value
 #if canImport(WhisperKit)
-        if model.engine == .whisperKit && stagedDownloadOperation == nil && whisperTokenizers[modelId] == nil { ready = false }
+        if ready, model.engine == .whisperKit, stagedDownloadOperation == nil, whisperTokenizers[modelId] == nil {
+            if let cachedTokenizer = try await loadCachedWhisperTokenizer(for: model, canonical: canonical) {
+                try Task.checkCancellation()
+                guard modelRevisions[modelId, default: 0] == revision else { throw CancellationError() }
+                whisperTokenizers[modelId] = cachedTokenizer
+            } else {
+                ready = false
+            }
+        }
 #endif
         try Task.checkCancellation()
         guard modelRevisions[modelId, default: 0] == revision else { throw CancellationError() }
@@ -693,7 +753,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         if let existing = readCopyTasks[modelId] { read = existing }
         else {
             let root = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
-                .appendingPathComponent("Readers/\(UUID().uuidString)")
+                .appendingPathComponent("Readers/\(sessionPrefix)\(UUID().uuidString)")
             let copy = snapshotCopyOperation
             let task = Task.detached(priority: .utility) {
                 let directory = root.appendingPathComponent(canonical.lastPathComponent)
@@ -732,13 +792,25 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .invalidModel:
-                return "Model files are missing or invalid. Delete and download this model again in Settings."
+                return trLocalized(
+                    "Model files are missing or invalid. Delete and download this model again in Settings.",
+                    "Los archivos del modelo faltan o no son válidos. Elimina y vuelve a descargar este modelo en Configuración."
+                )
             case .pausedModel:
-                return "Model download is paused. Resume it in Settings before dictating."
+                return trLocalized(
+                    "Model download is paused. Resume it in Settings before dictating.",
+                    "La descarga del modelo está en pausa. Reanúdala en Configuración antes de dictar."
+                )
             case .whisperKitUnavailable:
-                return "WhisperKit no está disponible en este build."
+                return trLocalized(
+                    "WhisperKit is not available in this build.",
+                    "WhisperKit no está disponible en esta compilación."
+                )
             case .fluidAudioUnavailable:
-                return "FluidAudio no está disponible en este build."
+                return trLocalized(
+                    "FluidAudio is not available in this build.",
+                    "FluidAudio no está disponible en esta compilación."
+                )
             }
         }
     }
@@ -919,7 +991,12 @@ public final class ModelDownloadService: NSObject, ObservableObject {
                         }
                     }.value
                 }
-            } catch { self?.lastError = "No se pudo borrar \(model.name): \(error.localizedDescription)" }
+            } catch {
+                self?.lastError = tr(
+                    "Could not delete \(model.name): \(error.localizedDescription)",
+                    "No se pudo eliminar \(model.name): \(error.localizedDescription)"
+                )
+            }
             guard let self else { return }
             self.deletionTasks.removeValue(forKey: modelId)
             self.restartIfQueued(modelId: modelId)
@@ -943,6 +1020,114 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         if let traversalError { throw traversalError }
         for directory in toRemove { try FileManager.default.removeItem(at: directory) }
     }
+
+    /// Reclaims orphaned `Readers/`, `Publications/`, and `SDKAttempts/` left
+    /// behind by prior processes. Safe to invoke after `SingleInstanceGuard`
+    /// guarantees this process is the sole running Nuvi instance.
+    public func reclaimOrphanedWorkspaceArtifacts() {
+        let baseOverride = modelDownloadBaseOverride
+        let prefix = sessionPrefix
+        Task.detached(priority: .utility) {
+            guard let workspace = try? ModelStorage.downloadWorkspace(whisperBase: baseOverride) else { return }
+            ModelStorage.reclaimOrphanedArtifacts(in: workspace, keepingSessionPrefix: prefix)
+        }
+    }
+
+    internal func reclaimOrphanedWorkspaceArtifactsSync() {
+        guard let workspace = try? ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride) else { return }
+        ModelStorage.reclaimOrphanedArtifacts(in: workspace, keepingSessionPrefix: sessionPrefix)
+    }
+
+    /// Synchronously deletes active read snapshots owned by this session on
+    /// clean application termination.
+    public func cleanupActiveSessionSnapshots() {
+        let snapshots = readSnapshots.values.compactMap(\.value)
+        readSnapshots.removeAll()
+        for snapshot in snapshots {
+            snapshot.cleanupSynchronously()
+        }
+    }
+
+#if canImport(WhisperKit)
+    /// Loads a previously cached Whisper tokenizer directly from disk without
+    /// entering `downloadAndPublish()` or duplicating CoreML model bundles into
+    /// `SDKAttempts/`. Returns `nil` when no complete local tokenizer exists.
+    private func loadCachedWhisperTokenizer(for model: AppModel, canonical: URL) async throws -> (any WhisperTokenizer)? {
+        guard let variant = Self.whisperVariant(for: model.id) else { return nil }
+        let workspace = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
+        let tokenizerCache = workspace.appendingPathComponent("Tokenizers/\(model.id)")
+        let whisperBase = modelDownloadBaseOverride
+        let relative = "models/" + ("openai/whisper-" + variant.description)
+        let tempRoot = workspace.appendingPathComponent("Publications/\(sessionPrefix)tok-\(UUID().uuidString)")
+        let tokenizerNames = ["tokenizer.json", "tokenizer_config.json", "config.json", "special_tokens_map.json", "added_tokens.json"]
+
+        let staged: (needsPublish: Bool, stagedDir: URL)? = try await Task.detached(priority: .utility) {
+            let manager = FileManager.default
+            let legacy = try (whisperBase ?? ModelStorage.whisperKitBase(create: false)).appendingPathComponent(relative)
+            let candidates: [(URL, Bool)] = [
+                (tokenizerCache, false),
+                (legacy, true),
+                (canonical, true)
+            ]
+            guard let match = candidates.first(where: {
+                manager.fileExists(atPath: $0.0.appendingPathComponent("tokenizer.json").path)
+            }) else {
+                return nil
+            }
+            let target = tempRoot.appendingPathComponent(relative, isDirectory: true)
+            try manager.createDirectory(at: target, withIntermediateDirectories: true)
+            for name in tokenizerNames {
+                let file = match.0.appendingPathComponent(name)
+                if manager.fileExists(atPath: file.path) {
+                    try manager.copyItem(at: file, to: target.appendingPathComponent(name))
+                }
+            }
+            return (needsPublish: match.1, stagedDir: target)
+        }.value
+
+        guard let staged else { return nil }
+        defer {
+            Task.detached(priority: .utility) {
+                try? FileManager.default.removeItem(at: tempRoot)
+            }
+        }
+
+        let tokenizer: any WhisperTokenizer
+        do {
+            if let operation = whisperTokenizerPreparationOverride {
+                tokenizer = try await operation(variant, tempRoot, [canonical])
+            } else {
+                tokenizer = try await ModelUtilities.loadTokenizer(
+                    for: variant,
+                    tokenizerFolder: tempRoot,
+                    additionalSearchPaths: [canonical]
+                )
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            NSLog("Nuvi: Local Whisper tokenizer reload failed for %@: %@", model.id, error.localizedDescription)
+            return nil
+        }
+
+        if staged.needsPublish {
+            try? await Task.detached(priority: .utility) {
+                let manager = FileManager.default
+                let publication = tempRoot.appendingPathComponent("tokenizer-publish", isDirectory: true)
+                try manager.createDirectory(at: publication, withIntermediateDirectories: true)
+                for name in tokenizerNames {
+                    let file = staged.stagedDir.appendingPathComponent(name)
+                    if manager.fileExists(atPath: file.path) {
+                        try manager.copyItem(at: file, to: publication.appendingPathComponent(name))
+                    }
+                }
+                try ModelStorage.publishSnapshot(publication, to: tokenizerCache)
+            }.value
+        }
+
+        return tokenizer
+    }
+#endif
 
     /// WhisperKit download/load directory. Delegates to the shared `ModelStorage`
     /// so the engine and this service never look in different places.
