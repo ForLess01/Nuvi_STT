@@ -23,13 +23,27 @@ public final class ModifierHotkey {
     private var isDown = false
     private var watchdogTimer: DispatchSourceTimer?
 
+    /// Default hold delay before a modifier-only shortcut activates.
+    ///
+    /// Standalone `Fn` is rarely combined with fast typing chords compared to
+    /// `⌘`/`⌥`/`⌃`/`⇧`, so a 120 ms hold feels near-instant for Push-to-Talk
+    /// while still giving `Fn` + media/arrow keys time to cancel via `keyDown`
+    /// or `systemDefined`. Other modifiers retain a 240 ms guard for chords
+    /// like `⌘C`/`⌘V`.
+    public static func defaultActivationDelay(for mask: NSEvent.ModifierFlags) -> TimeInterval {
+        let relevant = mask.intersection(KeyCombo.relevantMask)
+        return relevant == .function ? 0.12 : 0.24
+    }
+
     /// How long the modifier must be held alone before PTT starts. Long enough
     /// to let real shortcuts (⌘ + key) cancel it, short enough to feel instant.
     private let activationDelay: TimeInterval
 
+    internal var configuredActivationDelay: TimeInterval { activationDelay }
+
     public init(
         mask: NSEvent.ModifierFlags,
-        activationDelay: TimeInterval = 0.28,
+        activationDelay: TimeInterval? = nil,
         watchdogInterval: TimeInterval = 0.04,
         currentModifierFlags: @escaping () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags },
         installGlobal: @escaping MonitorInstaller = { mask, handler in
@@ -45,8 +59,9 @@ public final class ModifierHotkey {
         self.installGlobal = installGlobal
         self.installLocal = installLocal
         self.removeMonitor = removeMonitor
-        self.mask = mask.intersection(KeyCombo.relevantMask)
-        self.activationDelay = activationDelay
+        let relevantMask = mask.intersection(KeyCombo.relevantMask)
+        self.mask = relevantMask
+        self.activationDelay = activationDelay ?? Self.defaultActivationDelay(for: relevantMask)
         self.watchdogInterval = watchdogInterval
         self.currentModifierFlags = currentModifierFlags
         self.onPress = onPress

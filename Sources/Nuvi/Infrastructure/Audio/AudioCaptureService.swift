@@ -573,6 +573,9 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     private var activeBackend: AudioCaptureBackend?
     private let backendFactory: AudioCaptureBackendFactory
     private let inputDeviceOverride: AudioDeviceID?
+    private let duckingStrategy: AudioDuckingStrategy
+    private let outputDucker: OutputAudioDucker?
+    private var activeOutputDucking = false
     private let controlLock = NSRecursiveLock()
     private var activeDiagnostics: AudioCaptureDiagnostics?
 
@@ -585,6 +588,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     public init() {
         backendFactory = NativeAudioCaptureBackendFactory()
         inputDeviceOverride = nil
+        duckingStrategy = .smoothOutputVolume
+        outputDucker = OutputAudioDucker.shared
     }
 
     // Internal seam for lifecycle tests; production construction uses the
@@ -592,21 +597,27 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     internal init(activeSession: AudioCaptureSession?) {
         backendFactory = NativeAudioCaptureBackendFactory()
         inputDeviceOverride = nil
+        duckingStrategy = .voiceProcessingIO
+        outputDucker = nil
         self.activeSession = activeSession
     }
 
     // Internal seam for backend selection and startup failure tests.
     internal init(
         backendFactory: AudioCaptureBackendFactory,
-        inputDeviceOverride: AudioDeviceID? = nil
+        inputDeviceOverride: AudioDeviceID? = nil,
+        duckingStrategy: AudioDuckingStrategy = .voiceProcessingIO,
+        outputDucker: OutputAudioDucker? = nil
     ) {
         self.backendFactory = backendFactory
         self.inputDeviceOverride = inputDeviceOverride
+        self.duckingStrategy = duckingStrategy
+        self.outputDucker = outputDucker
     }
 
     deinit {
         controlLock.lock()
-        cleanupCaptureLocked()
+        cleanupCaptureLocked(immediateDuckRestore: true)
         controlLock.unlock()
     }
 
@@ -629,11 +640,15 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         stopLocked()
 
         var backendForCleanup: AudioCaptureBackend?
+        let useSmoothVolumeDucking = configuration.duckOtherAudio && duckingStrategy == .smoothOutputVolume
+        let backendConfiguration = useSmoothVolumeDucking
+            ? AudioCaptureConfiguration(duckOtherAudio: false)
+            : configuration
         do {
             let selection = try inputDeviceOverride.map { (id: $0, uid: Optional<String>.none) }
-                ?? chosenInputDevice(configuration: configuration)
+                ?? chosenInputDevice(configuration: backendConfiguration)
             let device = selection.id
-            let backend = try backendFactory.makeBackend(configuration: configuration, inputDevice: device)
+            let backend = try backendFactory.makeBackend(configuration: backendConfiguration, inputDevice: device)
             backendForCleanup = backend
             let owner = String(describing: ObjectIdentifier(backend.lifecycle))
             try AudioPhaseTiming.measure("native_prepare", owner: owner) { try backend.prepare() }
@@ -669,11 +684,15 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
             try backend.installCallbacks(for: session)
             try AudioPhaseTiming.measure("native_start", owner: owner) { try backend.start() }
             guard !session.cleanupRequested else {
-                throw configuration.duckOtherAudio
+                throw backendConfiguration.duckOtherAudio
                     ? AudioCaptureError.nativeDuckingUnavailable(
                         nativeDuckingUnavailableMessage("The audio route changed during startup")
                     )
                     : AudioCaptureError.microphoneInUse
+            }
+            if useSmoothVolumeDucking {
+                activeOutputDucking = true
+                outputDucker?.duck()
             }
             activeDiagnostics = backend.diagnostics.with(selectedInputUID: selection.uid)
             lastDiagnostics = activeDiagnostics
@@ -687,7 +706,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
             cleanupCaptureLocked()
             cleanup(backend: backendForCleanup)
             NSLog("Nuvi/audio: failed to start microphone capture: \(String(describing: error))")
-            if configuration.duckOtherAudio {
+            if backendConfiguration.duckOtherAudio {
                 throw AudioCaptureError.nativeDuckingUnavailable(
                     nativeDuckingUnavailableMessage(String(describing: error))
                 )
@@ -712,7 +731,15 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     }
 
     @discardableResult
-    private func cleanupCaptureLocked() -> Bool {
+    private func cleanupCaptureLocked(immediateDuckRestore: Bool = false) -> Bool {
+        if activeOutputDucking {
+            activeOutputDucking = false
+            if immediateDuckRestore {
+                outputDucker?.restoreImmediately()
+            } else {
+                outputDucker?.restore()
+            }
+        }
         // Detach first. The local strong references keep the callback-owned
         // session and backend alive through ordered stop/publisher drain.
         let session = activeSession
