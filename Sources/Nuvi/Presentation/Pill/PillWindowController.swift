@@ -43,13 +43,12 @@ final class PillWindowController {
 
     init(
         controller: DictationController,
-        translation: TranslationCoordinator,
         screenProvider: (() -> ScreenGeometry?)? = nil,
         dropZoneOverlay: PillDropZoneOverlay? = nil
     ) {
         self.dropZoneOverlay = dropZoneOverlay ?? PillDropZoneOverlay()
         self.screenProvider = screenProvider ?? { PillWindowController.currentScreenGeometry() }
-        hosting = NSHostingView(rootView: PillView(controller: controller, translation: translation))
+        hosting = NSHostingView(rootView: PillView(controller: controller))
 
         let panel = PillPanel(
             contentRect: NSRect(x: 0, y: 0, width: 268, height: 132),

@@ -6,11 +6,15 @@ final class TranslationTargetTests: XCTestCase {
     func testTargetsExposeOriginalThenRequestedRegionalOutputs() {
         XCTAssertEqual(
             TranslationTarget.allCases,
-            [.original, .englishUS, .englishUK, .portugueseBrazil]
+            [.original, .englishUS, .englishUK, .portugueseBrazil, .spanish, .french, .german, .italian]
         )
         XCTAssertEqual(TranslationTarget.englishUS.language?.minimalIdentifier, "en")
         XCTAssertEqual(TranslationTarget.englishUK.language?.minimalIdentifier, "en-GB")
         XCTAssertEqual(TranslationTarget.portugueseBrazil.language?.minimalIdentifier, "pt")
+        XCTAssertEqual(TranslationTarget.spanish.language?.minimalIdentifier, "es")
+        XCTAssertEqual(TranslationTarget.french.language?.minimalIdentifier, "fr")
+        XCTAssertEqual(TranslationTarget.german.language?.minimalIdentifier, "de")
+        XCTAssertEqual(TranslationTarget.italian.language?.minimalIdentifier, "it")
         XCTAssertNil(TranslationTarget.original.language)
     }
 
@@ -42,6 +46,18 @@ final class TranslationTargetTests: XCTestCase {
             TranslationCoordinator.requiresTranslation(
                 "Esta oración está escrita en español.",
                 target: .englishUS
+            )
+        )
+        XCTAssertFalse(
+            TranslationCoordinator.requiresTranslation(
+                "Esta oración está escrita en español.",
+                target: .spanish
+            )
+        )
+        XCTAssertTrue(
+            TranslationCoordinator.requiresTranslation(
+                "This sentence is written in English.",
+                target: .spanish
             )
         )
     }

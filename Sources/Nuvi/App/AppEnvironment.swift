@@ -15,6 +15,7 @@ final class AppEnvironment {
 
     let controller: DictationController
     private let translation: TranslationCoordinator
+    private let translationHost: TranslationHostController
     private let pill: PillWindowController
     private let statusItem: StatusItemController
     let updates: AppUpdateService
@@ -24,6 +25,7 @@ final class AppEnvironment {
     private var escHotkey: GlobalHotkey?
     private var cancellables = Set<AnyCancellable>()
     private let noticeLifetime = TransientNoticeLifetime()
+    private var prewarmCheckTask: Task<Void, Never>?
 
     init() {
         let notifications = AppUpdateNotificationAdapter()
@@ -38,7 +40,7 @@ final class AppEnvironment {
         updateNotifications = notifications
         settingsWindow = SettingsWindowController(updates: updates)
         let audio = AudioCaptureService()
-        let translation = TranslationCoordinator()
+        let translation = TranslationCoordinator.live()
         let configuration = SettingsStore.shared.transcriptionConfiguration
         let engine = TranscriptionEngineFactory.make(configuration: configuration)
 
@@ -50,7 +52,8 @@ final class AppEnvironment {
                                          textTranslator: translation,
                                          engineConfigurationID: configuration.identity)
         self.translation = translation
-        pill = PillWindowController(controller: controller, translation: translation)
+        translationHost = TranslationHostController(translation: translation)
+        pill = PillWindowController(controller: controller)
         statusItem = StatusItemController()
     }
 
@@ -89,8 +92,23 @@ final class AppEnvironment {
         observeState()
         observeTranscriptionConfiguration()
         observePresentationPreferences()
+        OutputAudioDucker.shared.recoverInterruptedDuckIfNeeded()
+        ModelDownloadService.shared.reclaimOrphanedWorkspaceArtifacts()
+        prewarmCurrentEngineIfLocallyReady()
         updates.start()
         observeUpdateLifecycle()
+    }
+
+    func shutdown() {
+        prewarmCheckTask?.cancel()
+        prewarmCheckTask = nil
+        controller.cancelPrewarm()
+        controller.cancel()
+        OutputAudioDucker.shared.restoreImmediately()
+        disableCancelHotkey()
+        translationHost.shutdown()
+        updates.stop()
+        ModelDownloadService.shared.cleanupActiveSessionSnapshots()
     }
 
     private func observeUpdateLifecycle() {
@@ -105,13 +123,30 @@ final class AppEnvironment {
     private func observeTranscriptionConfiguration() {
         NotificationCenter.default.publisher(for: .nuviTranscriptionConfigurationDidChange)
             .sink { [weak self] _ in
+                guard let self else { return }
                 let configuration = SettingsStore.shared.transcriptionConfiguration
-                self?.controller.reconfigure(
+                self.controller.reconfigure(
                     engine: TranscriptionEngineFactory.make(configuration: configuration),
                     configurationID: configuration.identity
                 )
+                self.prewarmCurrentEngineIfLocallyReady()
             }
             .store(in: &cancellables)
+    }
+
+    private func prewarmCurrentEngineIfLocallyReady() {
+        prewarmCheckTask?.cancel()
+        let configuration = SettingsStore.shared.transcriptionConfiguration
+        let locale = SettingsStore.shared.localeIdentifier
+        prewarmCheckTask = Task { @MainActor [weak self] in
+            let ready = await Task.detached(priority: .utility) {
+                ModelDownloadService.isLocallyReadyForPrewarm(configuration: configuration)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            guard SettingsStore.shared.transcriptionConfiguration == configuration else { return }
+            guard ready else { return }
+            self.controller.prewarm(locale: locale)
+        }
     }
 
     // Esc-to-cancel is only live while recording, so it never swallows Escape

@@ -92,4 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment.start()
         self.environment = environment
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        environment?.shutdown()
+        environment = nil
+    }
 }

@@ -23,4 +23,22 @@ final class AppEnvironmentTests: XCTestCase {
         callbacks[1]()
         XCTAssertEqual(hides, 1)
     }
+
+    func testTranslationHostControllerTracksConfigurationIndependentlyOfPill() async throws {
+        let coordinator = TranslationCoordinator(scheduleTimeout: { _, _ in {} })
+        let host = TranslationHostController(translation: coordinator)
+        defer { host.shutdown() }
+
+        XCTAssertFalse(host.isHosting)
+
+        let request = Task { try await coordinator.translate("Esta oración está escrita en español.", to: .englishUS) }
+        for _ in 0..<200 where !host.isHosting { await Task.yield() }
+        XCTAssertTrue(host.isHosting, "Dedicated translation host must activate even when pill is never shown")
+
+        await coordinator.perform(prepare: {}, translate: { _ in "Done" }, cancel: {})
+        let output = try await request.value
+        XCTAssertEqual(output, "Done")
+        for _ in 0..<200 where host.isHosting { await Task.yield() }
+        XCTAssertFalse(host.isHosting, "Dedicated translation host must order out once translation finishes")
+    }
 }

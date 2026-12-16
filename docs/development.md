@@ -105,26 +105,34 @@ concrete infrastructure service, not a domain transcription port.
 Native capture control is serialized off the main actor. Each PTT session owns
 its stream; release closes callback admission and tears down the native graph
 before completing delivery. Preserve callback lifetime and quarantine safety
-when teardown fails. Native VPIO ducking remains optional; do not replace it with
-system-volume writes or infer audible restoration from frame delivery alone.
+when teardown fails.
+
+Production capture uses fast HAL input paired with `OutputAudioDucker`
+(guarded CoreAudio `VirtualMainVolume` ramps with manual-override detection,
+rapid-PTT original-volume preservation, muted/unsettable output skip,
+synchronous termination restore and a crash-recovery checkpoint) to avoid
+multi-second `VPAUAggregateAudioDevice` cold starts on every PTT press. The
+VPIO backend path remains covered by direct `AudioDuckingStrategy.voiceProcessingIO`
+regression tests. Do not infer audible restoration from frame delivery alone.
 
 ### Reliability boundaries
 
 | Area | Current ownership rule |
 | --- | --- |
 | LIVE audio | Intake continues while Whisper computes a partial. Audio and refresh queues remain bounded; capture reports ring, stream, oversized-slice and allocation losses. |
-| Text insertion | AX stays on MainActor, but waits suspend. A shared FIFO orders output and cancellation rollback; focused target and clipboard ownership are rechecked. Without AX trust, direct typing can check the application PID, not distinguish fields within that application. |
+| Text insertion | AX stays on MainActor, but waits suspend. A shared FIFO orders output and cancellation rollback; focused target and clipboard ownership are rechecked. Trusted, non-secure custom canvas/terminal containers (`AXWindow`, `AXGroup`, `AXScrollArea`, `AXUnknown`, etc.) fall back to clipboard paste with restore, while system shells (Finder, Dock, System Settings) and non-text AX controls stay clipboard-only. Without AX trust, direct typing can check the application PID, not distinguish fields within that application. |
+| Startup pre-warm | On launch and model switches, locally complete Parakeet/Whisper models (including cached Whisper tokenizers) warm in the background and coalesce with an early PTT press; `SpeechAnalyzer`, `Auto` and incomplete models are never pre-warmed automatically so launch never triggers downloads or permission prompts. |
 | History | A private migration/clear marker prevents legacy history from reappearing. Physical deletion failures remain visible in Settings and can be retried with Clear all. |
-| Translation | Known-source preparation has a 60-second budget, then inference gets 5 seconds. Automatic source detection retains a combined 60-second budget because the framework cannot prepare that pair separately. |
-| Model cache | SDK attempts write to unique roots; only validated private copies become canonical models. Engines read separate owned snapshots so deletion cannot invalidate an active reader. Complete Whisper models and cached tokenizers support offline preparation. |
+| Translation | Known-source installed pairs translate headlessly via `TranslationSession(installedSource:target:)` with a 5-second budget. Uninstalled pairs or unknown sources use a dedicated pill-independent `TranslationHostController` (60-second preparation budget, then 5-second inference) so translation works even when the pill is hidden. |
+| Model cache | SDK attempts write to session-prefixed roots; only validated private copies become canonical models. Engines read separate owned snapshots so deletion cannot invalidate an active reader. Complete Whisper models and cached tokenizers reload locally without creating `SDKAttempts`. |
 
 Model isolation trades additional disk space and copy work for safe ownership.
-Read snapshots are reused while owned and removed after their final owner is
-released. SDK attempt roots under
-`~/Library/Application Support/<bundle-id>/ModelDownloads/SDKAttempts/` are
-intentionally retained: the SDK cancellation API does not prove its internal
-file writers have stopped. They are not installed-model inventory and must not
-be reused or deleted while Nuvi may still be writing. Do not confuse them with
+Read snapshots are reused while owned, removed on release or normal app
+termination, and any orphaned `Readers/`, `Publications/` or `SDKAttempts/`
+directories from previous processes are reclaimed automatically at startup once
+the single-instance lock is held. Active-process `SDKAttempts/` directories
+remain untouched while Nuvi is running because the SDK cancellation API does
+not prove its internal file writers have stopped. Do not confuse them with
 canonical model data or installation rollback backups.
 
 Local model-loader adapters deliberately avoid SDK fallbacks that delete or
@@ -157,7 +165,7 @@ remains independent. This exception does not assert Gatekeeper acceptance.
 For the audio-control regression group:
 
 ```bash
-swift test --filter 'AudioCaptureBackendTests|AudioCaptureServiceTests|AudioChunkRingTests|DictationControllerTests'
+swift test --filter 'AudioCaptureBackendTests|AudioCaptureServiceTests|AudioChunkRingTests|OutputAudioDuckerTests|DictationControllerTests'
 ```
 
 Opt-in hardware probes are not ordinary unit tests. Read their prerequisites
