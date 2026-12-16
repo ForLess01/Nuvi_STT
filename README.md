@@ -155,7 +155,7 @@ brew upgrade --cask nuvi
 
 ## Project guide
 
-Release notes: [Nuvi 2.2.3](docs/releases/v2.2.3.md).
+Release notes: [Nuvi 2.3.0](docs/releases/v2.3.0.md).
 
 | Looking for… | Start here |
 | --- | --- |
