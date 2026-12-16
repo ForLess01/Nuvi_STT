@@ -175,4 +175,17 @@ final class ModifierHotkeyTests: XCTestCase {
         XCTAssertTrue(released)
         XCTAssertFalse(hotkey.isActive)
     }
+
+    func testDefaultActivationDelayIsSnappierForStandaloneFn() {
+        XCTAssertEqual(ModifierHotkey.defaultActivationDelay(for: .function), 0.12, accuracy: 0.0001)
+        XCTAssertEqual(ModifierHotkey.defaultActivationDelay(for: .command), 0.24, accuracy: 0.0001)
+        XCTAssertEqual(ModifierHotkey.defaultActivationDelay(for: .option), 0.24, accuracy: 0.0001)
+        XCTAssertEqual(ModifierHotkey.defaultActivationDelay(for: [.function, .command]), 0.24, accuracy: 0.0001)
+
+        let fnHotkey = ModifierHotkey(mask: .function, onPress: {})
+        XCTAssertEqual(fnHotkey.configuredActivationDelay, 0.12, accuracy: 0.0001)
+
+        let cmdHotkey = ModifierHotkey(mask: .command, onPress: {})
+        XCTAssertEqual(cmdHotkey.configuredActivationDelay, 0.24, accuracy: 0.0001)
+    }
 }
