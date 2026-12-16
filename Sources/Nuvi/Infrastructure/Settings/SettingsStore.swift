@@ -94,8 +94,8 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.soundEffects) }
     }
 
-    /// Routes other audio through macOS VoiceProcessingIO ducking while a
-    /// dictation capture is active. This never changes the system output volume.
+    /// Smoothly lowers the current output device's volume while dictation is
+    /// active and restores it on stop, keeping fast HAL capture latency.
     public var duckAudioDuringDictation: Bool {
         get { defaults.object(forKey: Keys.duckAudioDuringDictation) as? Bool ?? true }
         set {
@@ -252,17 +252,6 @@ public final class SettingsStore: @unchecked Sendable {
         NotificationCenter.default.post(name: .nuviPillPositionDidChange, object: self)
     }
 
-    /// Parakeet model ids that finished downloading at least once. FluidAudio
-    /// owns its model cache (no documented path), so we track "downloaded" with
-    /// our own persisted flag rather than scanning disk.
-    public var downloadedParakeetModels: Set<String> {
-        get {
-            let array = defaults.stringArray(forKey: Keys.downloadedParakeet) ?? []
-            return Set(array)
-        }
-        set { defaults.set(Array(newValue), forKey: Keys.downloadedParakeet) }
-    }
-
     public func soundPreset(for event: SoundEvent) -> SoundPreset {
         SoundPreset(rawValue: defaults.string(forKey: Keys.soundPreset(event)) ?? "") ?? event.defaultPreset
     }
@@ -291,7 +280,6 @@ public final class SettingsStore: @unchecked Sendable {
         static let silenceDurationThreshold = "nuvi.silenceDurationThreshold"
         static let inputDeviceUID = "nuvi.inputDeviceUID"
         static let selectedModelID = "nuvi.selectedModelID"
-        static let downloadedParakeet = "nuvi.downloadedParakeetModels"
         static let duckAudioDuringDictation = "duckAudioDuringDictation"
 
         static func soundPreset(_ event: SoundEvent) -> String {

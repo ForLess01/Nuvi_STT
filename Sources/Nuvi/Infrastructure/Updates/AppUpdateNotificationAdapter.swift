@@ -29,7 +29,7 @@ final class AppUpdateNotificationAdapter: NSObject, UNUserNotificationCenterDele
         let content = UNMutableNotificationContent()
         content.title = tr("Nuvi update available", "Actualización de Nuvi disponible")
         content.body = tr("Nuvi \(release.version) is available. Open the release page to update.",
-                          "Nuvi \(release.version) está disponible. Abra la página de la versión para actualizar.")
+                          "Nuvi \(release.version) está disponible. Abre la página de la versión para actualizar.")
         content.sound = .default
         content.userInfo = ["tag": release.tag, "url": release.url.absoluteString]
         do {

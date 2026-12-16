@@ -28,11 +28,16 @@ public final class LocalizationStore: ObservableObject {
     }
 
     public init() {
-        let stored = SettingsStore.shared.interfaceLanguage
-        language = AppLanguage(rawValue: stored) ?? LocalizationStore.systemDefault()
+        language = Self.currentLanguage()
     }
 
-    private static func systemDefault() -> AppLanguage {
+    /// Thread-safe language lookup for non-MainActor error descriptions.
+    nonisolated static func currentLanguage() -> AppLanguage {
+        let stored = SettingsStore.shared.interfaceLanguage
+        return AppLanguage(rawValue: stored) ?? systemDefault()
+    }
+
+    private nonisolated static func systemDefault() -> AppLanguage {
         let code = Locale.preferredLanguages.first?.prefix(2).lowercased() ?? "en"
         return code == "es" ? .spanish : .english
     }
@@ -43,4 +48,9 @@ public final class LocalizationStore: ObservableObject {
 /// and stays self-documenting.
 func tr(_ en: String, _ es: String) -> String {
     LocalizationStore.shared.language == .spanish ? es : en
+}
+
+/// Thread-safe variant for non-MainActor contexts (such as `LocalizedError`).
+nonisolated func trLocalized(_ en: String, _ es: String) -> String {
+    LocalizationStore.currentLanguage() == .spanish ? es : en
 }

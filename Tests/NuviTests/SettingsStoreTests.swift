@@ -175,4 +175,57 @@ final class SettingsStoreTests: XCTestCase {
 
         wait(for: [changed], timeout: 0.1)
     }
+
+    func testModelLibraryActiveStateRespectsSelectedEngine() {
+        let whisperTiny = AppModel(
+            id: "openai_whisper-tiny", name: "Tiny", desc: "", engine: .whisperKit,
+            accuracy: 0.7, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "bolt"
+        )
+        let parakeetV3 = AppModel(
+            id: "parakeet-tdt-0.6b-v3", name: "Parakeet v3", desc: "", engine: .parakeet,
+            accuracy: 0.9, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "globe", parakeetVersion: "v3"
+        )
+
+        let speechAnalyzerConfig = TranscriptionConfiguration(engine: .speechAnalyzer, modelID: "openai_whisper-tiny")
+        XCTAssertFalse(ModelLibrarySelection.isActive(model: whisperTiny, configuration: speechAnalyzerConfig))
+        XCTAssertFalse(ModelLibrarySelection.isActive(model: parakeetV3, configuration: speechAnalyzerConfig))
+
+        let autoConfig = TranscriptionConfiguration(engine: .auto, modelID: "openai_whisper-tiny")
+        XCTAssertTrue(ModelLibrarySelection.isActive(model: whisperTiny, configuration: autoConfig))
+        XCTAssertFalse(ModelLibrarySelection.isActive(model: parakeetV3, configuration: autoConfig))
+
+        let parakeetConfig = TranscriptionConfiguration(engine: .parakeet, modelID: "parakeet-tdt-0.6b-v3")
+        XCTAssertFalse(ModelLibrarySelection.isActive(model: whisperTiny, configuration: parakeetConfig))
+        XCTAssertTrue(ModelLibrarySelection.isActive(model: parakeetV3, configuration: parakeetConfig))
+    }
+
+    func testDeletingActiveModelFallsBackToRemainingDownloadedOrSpeechAnalyzer() {
+        let whisperTiny = AppModel(
+            id: "openai_whisper-tiny", name: "Tiny", desc: "", engine: .whisperKit,
+            accuracy: 0.7, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "bolt"
+        )
+        let parakeetV3 = AppModel(
+            id: "parakeet-tdt-0.6b-v3", name: "Parakeet v3", desc: "", engine: .parakeet,
+            accuracy: 0.9, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "globe", parakeetVersion: "v3"
+        )
+        let catalog = [whisperTiny, parakeetV3]
+
+        // When no other downloaded model remains, fall back to native SpeechAnalyzer
+        // instead of forcing an undownloaded Whisper Tiny model.
+        let nativeFallback = ModelLibrarySelection.fallbackConfiguration(
+            afterDeleting: parakeetV3.id,
+            catalog: catalog,
+            downloadedModelIDs: [parakeetV3.id]
+        )
+        XCTAssertEqual(nativeFallback.engine, .speechAnalyzer)
+
+        // When another catalog model is already downloaded, select that downloaded model.
+        let downloadedFallback = ModelLibrarySelection.fallbackConfiguration(
+            afterDeleting: whisperTiny.id,
+            catalog: catalog,
+            downloadedModelIDs: [whisperTiny.id, parakeetV3.id]
+        )
+        XCTAssertEqual(downloadedFallback.engine, .parakeet)
+        XCTAssertEqual(downloadedFallback.modelID, parakeetV3.id)
+    }
 }
