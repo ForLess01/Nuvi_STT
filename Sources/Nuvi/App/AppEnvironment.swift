@@ -30,11 +30,19 @@ final class AppEnvironment {
     init() {
         let notifications = AppUpdateNotificationAdapter()
         let http = AppUpdateHTTPClient()
+        let installer = AppUpdateInstaller.live()
         let updates = AppUpdateService(
             installedVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
             defaults: .standard,
             fetch: { try await http.fetch() },
-            notify: { await notifications.notify($0) }
+            notify: { await notifications.notify($0) },
+            install: { release, installedVersion, onStateChange in
+                try await installer.install(
+                    release: release,
+                    installedVersion: installedVersion,
+                    onStateChange: onStateChange
+                )
+            }
         )
         self.updates = updates
         updateNotifications = notifications
