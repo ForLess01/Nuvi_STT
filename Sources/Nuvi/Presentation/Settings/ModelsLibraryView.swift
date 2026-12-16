@@ -1,10 +1,43 @@
 import SwiftUI
 
+/// Pure selection/fallback rules for the Models Library so catalog cards stay
+/// consistent with the active engine and deleting an active model never forces
+/// an undownloaded model.
+enum ModelLibrarySelection {
+    static func isActive(model: AppModel, configuration: TranscriptionConfiguration) -> Bool {
+        let normalized = configuration.normalized
+        switch model.engine {
+        case .parakeet:
+            return normalized.engine == .parakeet && normalized.modelID == model.id
+        case .whisperKit:
+            return (normalized.engine == .whisperKit || normalized.engine == .auto)
+                && normalized.modelID == model.id
+        }
+    }
+
+    static func fallbackConfiguration(
+        afterDeleting deletedModelID: String,
+        catalog: [AppModel],
+        downloadedModelIDs: Set<String>
+    ) -> TranscriptionConfiguration {
+        if let remaining = catalog.first(where: {
+            $0.id != deletedModelID && downloadedModelIDs.contains($0.id)
+        }) {
+            let engine: EnginePreference = (remaining.engine == .parakeet) ? .parakeet : .whisperKit
+            return TranscriptionConfiguration(engine: engine, modelID: remaining.id).normalized
+        }
+        return TranscriptionConfiguration(
+            engine: .speechAnalyzer,
+            modelID: TranscriptionConfiguration.defaultWhisperModelID
+        ).normalized
+    }
+}
+
 struct ModelsLibraryView: View {
     @ObservedObject private var downloadService = ModelDownloadService.shared
     @ObservedObject private var loc = LocalizationStore.shared
     @State private var selectedFilter: FilterType = .all
-    @State private var activeModelId: String = SettingsStore.shared.selectedModelID
+    @State private var configuration: TranscriptionConfiguration = SettingsStore.shared.transcriptionConfiguration
 
     enum FilterType: String, CaseIterable, Identifiable {
         case all, whisper, parakeet, downloaded
@@ -57,7 +90,7 @@ struct ModelsLibraryView: View {
 
             // Descripción general
             Text(tr("Choose the engine and model that fit your workflow. Whisper (OpenAI) offers higher-accuracy variants at more cost; Parakeet (FluidAudio) prioritizes multilingual speed. Activating a model switches Nuvi to its engine automatically.",
-                    "Elegí el motor y modelo que mejor se adapte a tu flujo. Whisper (OpenAI) ofrece variantes de mayor precisión a más costo; Parakeet (FluidAudio) prioriza velocidad multilingüe. Al activar un modelo, Nuvi cambia automáticamente al motor correspondiente."))
+                    "Elige el motor y modelo que mejor se adapte a tu flujo. Whisper (OpenAI) ofrece variantes de mayor precisión a mayor costo; Parakeet (FluidAudio) prioriza velocidad multilingüe. Al activar un modelo, Nuvi cambia automáticamente al motor correspondiente."))
                 .font(.subheadline)
                 .foregroundColor(.secondary)
 
@@ -89,7 +122,7 @@ struct ModelsLibraryView: View {
                         ModelCardView(
                             model: model,
                             isDownloaded: downloadService.downloadedModels.contains(model.id),
-                            isActive: activeModelId == model.id,
+                            isActive: ModelLibrarySelection.isActive(model: model, configuration: configuration),
                             isPaused: downloadService.isDownloadPaused(modelId: model.id),
                             activity: downloadActivity(for: model),
                             onDownload: {
@@ -108,11 +141,16 @@ struct ModelsLibraryView: View {
                                 activate(model)
                             },
                             onDelete: {
+                                let wasActive = ModelLibrarySelection.isActive(model: model, configuration: configuration)
                                 downloadService.deleteModel(modelId: model.id)
-                                // Si eliminamos el activo, volvemos a tiny por seguridad
-                                if activeModelId == model.id {
-                                    SettingsStore.shared.selectModel(id: "openai_whisper-tiny", engine: .whisperKit)
-                                    activeModelId = "openai_whisper-tiny"
+                                if wasActive {
+                                    let fallback = ModelLibrarySelection.fallbackConfiguration(
+                                        afterDeleting: model.id,
+                                        catalog: downloadService.catalog,
+                                        downloadedModelIDs: downloadService.downloadedModels
+                                    )
+                                    SettingsStore.shared.selectModel(id: fallback.modelID, engine: fallback.engine)
+                                    configuration = SettingsStore.shared.transcriptionConfiguration
                                 }
                             }
                         )
@@ -124,7 +162,10 @@ struct ModelsLibraryView: View {
         .padding(20)
         .onAppear {
             downloadService.refreshDownloadedModels()
-            activeModelId = SettingsStore.shared.selectedModelID
+            configuration = SettingsStore.shared.transcriptionConfiguration
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .nuviTranscriptionConfigurationDidChange)) { _ in
+            configuration = SettingsStore.shared.transcriptionConfiguration
         }
     }
 
@@ -135,7 +176,7 @@ struct ModelsLibraryView: View {
             id: model.id,
             engine: (model.engine == .parakeet) ? .parakeet : .whisperKit
         )
-        activeModelId = model.id
+        configuration = SettingsStore.shared.transcriptionConfiguration
     }
 
     private func downloadActivity(for model: AppModel) -> DownloadActivity? {

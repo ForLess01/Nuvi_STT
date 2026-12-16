@@ -1,5 +1,6 @@
 import CoreAudio
 import AVFoundation
+import Combine
 
 /// Picks a specific CoreAudio input device for capture.
 ///
@@ -233,5 +234,55 @@ enum AudioInputDevice {
         let bufferList = UnsafeMutableAudioBufferListPointer(buffer.assumingMemoryBound(to: AudioBufferList.self))
         for audioBuffer in bufferList where audioBuffer.mNumberChannels > 0 { return true }
         return false
+    }
+}
+
+/// Live observer for CoreAudio input devices so the Microphone picker updates
+/// automatically when USB microphones or Bluetooth headsets connect/disconnect.
+@MainActor
+final class AudioInputDeviceMonitor: ObservableObject {
+    @Published private(set) var devices: [AudioInputDevice.Device] = []
+    private var listenerBlock: AudioObjectPropertyListenerBlock?
+
+    init() {
+        refresh()
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.refresh()
+            }
+        }
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            DispatchQueue.main,
+            block
+        )
+        if status == noErr {
+            listenerBlock = block
+        }
+    }
+
+    func refresh() {
+        devices = AudioInputDevice.inputDevices()
+    }
+
+    deinit {
+        guard let block = listenerBlock else { return }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        _ = AudioObjectRemovePropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            DispatchQueue.main,
+            block
+        )
     }
 }

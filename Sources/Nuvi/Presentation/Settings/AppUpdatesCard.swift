@@ -11,8 +11,8 @@ struct AppUpdatesCard: View {
         case .current:
             return updates.availableRelease == nil
                 ? tr("You're up to date.", "La aplicación está actualizada.")
-                : tr("Open the release page to install the update.", "Abra la página de la versión para instalar la actualización.")
-        case .failed: return tr("Couldn't check for updates. Try again when connected.", "No se pudo buscar actualizaciones. Inténtelo de nuevo cuando tenga conexión.")
+                : tr("Open the release page to install the update.", "Abre la página de la versión para instalar la actualización.")
+        case .failed: return tr("Couldn't check for updates. Try again when connected.", "No se pudo buscar actualizaciones. Inténtalo de nuevo cuando tengas conexión.")
         case .rateLimited: return tr("The update server is busy. Nuvi will retry later.", "El servidor de actualizaciones está ocupado. Nuvi lo intentará más tarde.")
         }
     }
@@ -45,7 +45,7 @@ struct AppUpdatesCard: View {
                         switch updates.notificationStatus {
                         case .denied:
                             Text(tr("Allow Nuvi in System Settings → Notifications for automatic alerts.",
-                                    "Permita las notificaciones de Nuvi en Ajustes del Sistema → Notificaciones para recibir avisos automáticos."))
+                                    "Permite las notificaciones de Nuvi en Ajustes del Sistema → Notificaciones para recibir avisos automáticos."))
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         case .unavailable, .failed:
                             Text(tr("System alerts aren't available. Your update remains available here.",
@@ -59,7 +59,7 @@ struct AppUpdatesCard: View {
                             Task { await updates.check(force: true) }
                         }
                         .disabled(updates.isChecking)
-                        .help(tr("Refresh update availability without installing anything.", "Compruebe las actualizaciones sin instalar nada."))
+                        .help(tr("Refresh update availability without installing anything.", "Comprueba las actualizaciones sin instalar nada."))
                         if let release = updates.availableRelease {
                             Link(tr("View update", "Ver actualización"), destination: release.url)
                         }

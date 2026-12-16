@@ -2,8 +2,7 @@ import SwiftUI
 import ServiceManagement
 import AppKit
 
-/// Sidebar sections, mirroring SuperWhisper's layout. Functional panels are
-/// built; the rest are honest "coming soon" placeholders so navigation matches.
+/// Sidebar sections for the Nuvi Settings window.
 enum SettingsSection: String, CaseIterable, Identifiable {
     case home = "Home"
     case configuration = "Configuration"
@@ -154,8 +153,8 @@ private struct HomePanel: View {
                         "Dictado en el dispositivo, en cualquier parte de tu Mac."))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.primary)
-                Text(tr("Hold your shortcut to talk, release to drop the text into whatever app is focused. Everything is transcribed locally — Whisper or Parakeet — so your voice never leaves the device. The ferrofluid pill reacts to your voice while you speak.",
-                        "Mantené tu atajo para hablar y soltalo para insertar el texto en la app que tengas enfocada. Todo se transcribe localmente — Whisper o Parakeet — así tu voz nunca sale del dispositivo. La pill de ferrofluido reacciona a tu voz mientras hablás."))
+                Text(tr("Hold your shortcut to talk, release to drop the text into whatever app is focused. Everything is transcribed locally — Apple SpeechAnalyzer, Whisper, or Parakeet — so your voice never leaves the device. The ferrofluid pill reacts to your voice while you speak.",
+                        "Mantén tu atajo para hablar y suéltalo para insertar el texto en la app enfocada. Todo se transcribe localmente — Apple SpeechAnalyzer, Whisper o Parakeet — para que tu voz nunca salga del dispositivo. La píldora de ferrofluido reacciona a tu voz mientras hablas."))
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -211,10 +210,12 @@ private struct ConfigurationPanel: View {
     @State private var restoreClipboard = SettingsStore.shared.restoreClipboard
     @State private var saveHistory = SettingsStore.shared.saveHistory
     @State private var inputDeviceUID = SettingsStore.shared.inputDeviceUID
-    @State private var inputDevices = AudioInputDevice.inputDevices()
+    @StateObject private var deviceMonitor = AudioInputDeviceMonitor()
     @State private var launchAtLogin = (SMAppService.mainApp.status == .enabled)
+    @State private var launchAtLoginStatus = SMAppService.mainApp.status
     @State private var launchAtLoginError: String?
     @State private var engine = SettingsStore.shared.enginePreference
+    @State private var selectedModelID = SettingsStore.shared.selectedModelID
     @State private var deliveryMode = SettingsStore.shared.dictationDeliveryMode
     @State private var translationTarget = SettingsStore.shared.translationTarget
     @State private var silenceDetection = SettingsStore.shared.silenceDetectionEnabled
@@ -345,9 +346,15 @@ private struct ConfigurationPanel: View {
                     Picker("", selection: $inputDeviceUID) {
                         Text(tr("Automatic (built-in)", "Automático (integrado)")).tag("")
                         Text(tr("System default", "Predeterminado del sistema")).tag("default")
-                        if !inputDevices.isEmpty {
+                        if !deviceMonitor.devices.isEmpty {
                             Divider()
-                            ForEach(inputDevices) { Text($0.settingsLabel).tag($0.uid) }
+                            ForEach(deviceMonitor.devices) { Text($0.settingsLabel).tag($0.uid) }
+                        }
+                        if !inputDeviceUID.isEmpty,
+                           inputDeviceUID != "default",
+                           !deviceMonitor.devices.contains(where: { $0.uid == inputDeviceUID }) {
+                            Divider()
+                            Text(tr("Disconnected device", "Dispositivo desconectado")).tag(inputDeviceUID)
                         }
                     }
                     .labelsHidden()
@@ -395,7 +402,7 @@ private struct ConfigurationPanel: View {
                     }
                 }
                 RowDivider()
-                SettingRow(title: tr("Push to Talk", "Mantener para hablar"), subtitle: tr("Hold to record, release when done", "Mantené para grabar, soltá al terminar")) {
+                SettingRow(title: tr("Push to Talk", "Mantener para hablar"), subtitle: tr("Hold to record, release when done", "Mantén para grabar, suelta al terminar")) {
                     ShortcutRecorder(combo: shortcuts.pushToTalk,
                                      placeholder: tr("Off", "Apagado"),
                                      allowsClear: true) { combo in
@@ -427,12 +434,30 @@ private struct ConfigurationPanel: View {
             deliveryMode = SettingsStore.shared.dictationDeliveryMode
             translationTarget = SettingsStore.shared.translationTarget
         }
+        .onReceive(NotificationCenter.default.publisher(for: .nuviTranscriptionConfigurationDidChange)) { _ in
+            engine = SettingsStore.shared.enginePreference
+            selectedModelID = SettingsStore.shared.selectedModelID
+        }
+        .onAppear {
+            syncSystemState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            syncSystemState()
+        }
+    }
+
+    private func syncSystemState() {
+        deviceMonitor.refresh()
+        engine = SettingsStore.shared.enginePreference
+        selectedModelID = SettingsStore.shared.selectedModelID
+        launchAtLoginStatus = SMAppService.mainApp.status
+        launchAtLogin = (launchAtLoginStatus == .enabled)
     }
 
     private var liveModeSubtitle: String {
         StatusMenuCopy(language: loc.language).liveDetail(
             for: engine,
-            modelID: SettingsStore.shared.selectedModelID
+            modelID: selectedModelID
         )
     }
 
@@ -451,7 +476,7 @@ private struct ConfigurationPanel: View {
     private var launchAtLoginSubtitle: String {
         if let launchAtLoginError { return launchAtLoginError }
 
-        switch SMAppService.mainApp.status {
+        switch launchAtLoginStatus {
         case .enabled:
             return tr("Enabled for the installed app", "Activado para la app instalada")
         case .requiresApproval:
@@ -459,7 +484,7 @@ private struct ConfigurationPanel: View {
         case .notRegistered:
             return tr("Disabled", "Desactivado")
         case .notFound:
-            return tr("Install Nuvi.app in /Applications to enable", "Instalá Nuvi.app en /Aplicaciones para activarlo")
+            return tr("Install Nuvi.app in /Applications to enable", "Instala Nuvi.app en /Aplicaciones para activarlo")
         @unknown default:
             return tr("Unknown login item status", "Estado de ítem de inicio desconocido")
         }
@@ -475,7 +500,8 @@ private struct ConfigurationPanel: View {
             launchAtLoginError = tr("Could not update login item", "No se pudo actualizar el ítem de inicio")
         }
 
-        launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        launchAtLoginStatus = SMAppService.mainApp.status
+        launchAtLogin = (launchAtLoginStatus == .enabled)
     }
 }
 
@@ -637,7 +663,7 @@ private struct AppearancePanel: View {
 
             if mic.denied {
                 Text(tr("Microphone access denied.\nEnable it in System Settings.",
-                        "Acceso al micrófono denegado.\nActivalo en Ajustes del Sistema."))
+                        "Acceso al micrófono denegado.\nActívalo en Ajustes del Sistema."))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -856,7 +882,7 @@ private struct VocabularyPanel: View {
     var body: some View {
         PanelScaffold(title: tr("Vocabulary", "Vocabulario")) {
             Text(tr("Replace recognized words with the correct spelling — useful for names and jargon SpeechAnalyzer doesn't know.",
-                    "Reemplazá palabras reconocidas por su escritura correcta — útil para nombres y jerga que el motor no conoce."))
+                    "Reemplaza palabras reconocidas por su escritura correcta — útil para nombres y jerga que el motor no conoce."))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
 
@@ -911,6 +937,9 @@ private struct AccessibilityStatus: View {
             }
         }
         .onAppear { trusted = TextInjector.isTrusted }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            trusted = TextInjector.isTrusted
+        }
     }
 }
 
@@ -937,8 +966,8 @@ private struct SoundPanel: View {
                 SettingRow(
                     title: tr("Duck other audio", "Atenuar otros audios"),
                     subtitle: tr(
-                        "Temporarily lowers other audio through macOS while dictating; system volume is not changed",
-                        "Reduce temporalmente otros audios mediante macOS mientras dictás; no modifica el volumen del sistema"
+                        "Temporarily lowers output volume while dictating and restores it when finished",
+                        "Reduce temporalmente el volumen de salida mientras dictas y lo restaura al terminar"
                     )
                 ) {
                     Toggle("", isOn: $duckAudio)
@@ -1008,7 +1037,7 @@ private struct ModesPanel: View {
     var body: some View {
         PanelScaffold(title: tr("Modes", "Modos")) {
             Text(tr("Context profiles applied after transcription. Cycle the active mode anywhere with ⌥⇧K, or bind a mode to an app so it activates automatically.",
-                    "Perfiles de contexto aplicados después de transcribir. Cambiá el modo activo desde cualquier lado con ⌥⇧K, o asociá un modo a una app para que se active solo."))
+                    "Perfiles de contexto aplicados después de transcribir. Cambia el modo activo desde cualquier lugar con ⌥⇧K, o asocia un modo a una app para que se active automáticamente."))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
 
@@ -1180,20 +1209,5 @@ private struct HistoryPanel: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-    }
-}
-
-// MARK: - Placeholder
-
-private struct ComingSoonPanel: View {
-    let title: String
-    var body: some View {
-        PanelScaffold(title: title) {
-            ContentUnavailableView(tr("Coming soon", "Próximamente"),
-                                   systemImage: "hammer",
-                                   description: Text(tr("\(title) isn't built yet — it's on the roadmap.",
-                                                        "\(title) todavía no está listo — está en la hoja de ruta.")))
-                .frame(maxWidth: .infinity, minHeight: 300)
-        }
     }
 }

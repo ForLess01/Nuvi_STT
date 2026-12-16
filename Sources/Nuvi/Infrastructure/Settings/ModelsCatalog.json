@@ -89,7 +89,7 @@
     "id": "parakeet-tdt-0.6b-v2",
     "name": "Parakeet TDT v2",
     "desc": "Optimized for English with the highest recall. Best if you dictate mainly in English.",
-    "descEs": "Optimizado para inglés con el mayor recall. Ideal si dictás principalmente en inglés.",
+    "descEs": "Optimizado para inglés con el mayor recall. Ideal si dictas principalmente en inglés.",
     "engine": "parakeet",
     "parakeetVersion": "v2",
     "accuracy": 0.96,

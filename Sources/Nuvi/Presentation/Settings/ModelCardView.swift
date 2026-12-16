@@ -111,7 +111,7 @@ struct ModelCardView: View {
                     .alert(isPresented: $showDeleteConfirmation) {
                         Alert(
                             title: Text(tr("Delete model?", "¿Eliminar modelo?")),
-                            message: Text(tr("Remove '\(model.name)' from local storage?", "¿Seguro que querés eliminar el modelo '\(model.name)' del almacenamiento local?")),
+                            message: Text(tr("Remove '\(model.name)' from local storage?", "¿Seguro que quieres eliminar el modelo '\(model.name)' del almacenamiento local?")),
                             primaryButton: .destructive(Text(tr("Delete", "Eliminar"))) {
                                 onDelete()
                             },
