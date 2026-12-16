@@ -163,10 +163,74 @@ final class ModelPreparationTests: XCTestCase {
         // The coordinator published a private tokenizer cache; next process no
         // longer depends on the old SDK cache location or in-memory tokenizer.
         try FileManager.default.removeItem(at: legacyTokenizer)
-        let second = try await service().prepareModelSnapshot(modelId: cached.id)
+        let restarted = service()
+        let second = try await restarted.prepareModelSnapshot(modelId: cached.id)
         XCTAssertNotNil(second.whisperTokenizer)
         XCTAssertEqual(acquisitionCalls, 0)
         XCTAssertEqual(tokenizerCalls, 2)
+        XCTAssertTrue(
+            restarted.retainedSDKRoots.isEmpty,
+            "Reloading a complete local Whisper model with a cached tokenizer must not create retained SDKAttempts"
+        )
+        let sdkAttempts = try ModelStorage.downloadWorkspace(whisperBase: root).appendingPathComponent("SDKAttempts")
+        let leakedAttempts = (try? FileManager.default.contentsOfDirectory(atPath: sdkAttempts.path)) ?? []
+        XCTAssertTrue(leakedAttempts.isEmpty, "Cached local Whisper reload must not leak SDKAttempts directories")
+    }
+
+    func testReclaimOrphanedArtifactsRemovesPriorSessionDirectoriesAndPreservesActiveSessionAndTokenizers() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let canonical = try Self.writeModel(model, base: root)
+        let workspace = try ModelStorage.downloadWorkspace(whisperBase: root)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let leakedReader = workspace.appendingPathComponent("Readers/23E7F9FF-5851-40A7-B4A1-00444085BD70")
+        let leakedPub = workspace.appendingPathComponent("Publications/s-old-session-1234")
+        let leakedAttempt = workspace.appendingPathComponent("SDKAttempts/s-old-session-5678")
+        let tokenizerCache = workspace.appendingPathComponent("Tokenizers/\(model.id)")
+        for dir in [leakedReader, leakedPub, leakedAttempt, tokenizerCache] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("keep".utf8).write(to: dir.appendingPathComponent("file.bin"))
+        }
+
+        let service = ModelDownloadService(
+            testingCatalog: [model],
+            modelDownloadBase: root,
+            stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload }
+        )
+        let activeSnapshot = try await service.prepareModelSnapshot(modelId: model.id)
+
+        service.reclaimOrphanedWorkspaceArtifactsSync()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leakedReader.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leakedPub.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leakedAttempt.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: activeSnapshot.directory.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tokenizerCache.appendingPathComponent("file.bin").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: canonical.path))
+    }
+
+    func testCleanupActiveSessionSnapshotsSynchronouslyRemovesCurrentSessionReaders() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try Self.writeModel(model, base: root)
+        let workspace = try ModelStorage.downloadWorkspace(whisperBase: root)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let service = ModelDownloadService(
+            testingCatalog: [model],
+            modelDownloadBase: root,
+            stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload }
+        )
+        let snapshot = try await service.prepareModelSnapshot(modelId: model.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.directory.path))
+
+        service.cleanupActiveSessionSnapshots()
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: snapshot.directory.path),
+            "Termination cleanup must synchronously remove current session read snapshots"
+        )
     }
 
     func testParakeetManifestMatchesV2V3Int8ComputeConfiguration() {
@@ -202,6 +266,71 @@ final class ModelPreparationTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: vocabulary.path))
         try Data("[\"a\",\"b\"]".utf8).write(to: vocabulary)
         XCTAssertEqual(try ParakeetEngine.localVocabulary(at: vocabulary), [0: "a", 1: "b"])
+    }
+
+    func testIsLocallyReadyForPrewarmRequiresCompleteLocalAssetsAndSkipsSystemEngines() throws {
+        let whisperRoot = temporaryRoot()
+        let parakeetRoot = temporaryRoot()
+        let workspace = try ModelStorage.downloadWorkspace(whisperBase: whisperRoot)
+        defer {
+            try? FileManager.default.removeItem(at: whisperRoot)
+            try? FileManager.default.removeItem(at: parakeetRoot)
+            try? FileManager.default.removeItem(at: workspace)
+        }
+
+        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
+            configuration: TranscriptionConfiguration(engine: .speechAnalyzer, modelID: "openai_whisper-tiny"),
+            whisperBase: whisperRoot,
+            parakeetBase: parakeetRoot
+        ))
+        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
+            configuration: TranscriptionConfiguration(engine: .auto, modelID: "openai_whisper-tiny"),
+            whisperBase: whisperRoot,
+            parakeetBase: parakeetRoot
+        ))
+
+        let parakeetConfig = TranscriptionConfiguration(engine: .parakeet, modelID: "parakeet-tdt-0.6b-v3")
+        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
+            configuration: parakeetConfig,
+            whisperBase: whisperRoot,
+            parakeetBase: parakeetRoot
+        ))
+        let parakeetDir = try XCTUnwrap(ModelStorage.parakeetDirectory(version: "v3", root: parakeetRoot))
+        try FileManager.default.createDirectory(at: parakeetDir, withIntermediateDirectories: true)
+        let required = try XCTUnwrap(ModelStorage.parakeetRequiredFiles(version: "v3"))
+        for bundle in required.bundles {
+            let bundleDir = parakeetDir.appendingPathComponent(bundle, isDirectory: true)
+            try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
+            try Data([1]).write(to: bundleDir.appendingPathComponent("weights.bin"))
+        }
+        try Data("{\"0\":\"hello\"}".utf8).write(to: parakeetDir.appendingPathComponent(required.vocabulary))
+        XCTAssertTrue(ModelDownloadService.isLocallyReadyForPrewarm(
+            configuration: parakeetConfig,
+            whisperBase: whisperRoot,
+            parakeetBase: parakeetRoot
+        ))
+
+        let whisperConfig = TranscriptionConfiguration(engine: .whisperKit, modelID: model.id)
+        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
+            configuration: whisperConfig,
+            whisperBase: whisperRoot,
+            parakeetBase: parakeetRoot
+        ))
+        _ = try Self.writeModel(model, base: whisperRoot)
+        // Model bundles exist, but without a cached tokenizer.json prewarm must NOT trigger a download.
+        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
+            configuration: whisperConfig,
+            whisperBase: whisperRoot,
+            parakeetBase: parakeetRoot
+        ))
+        let tokenizerDir = workspace.appendingPathComponent("Tokenizers/\(model.id)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tokenizerDir, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: tokenizerDir.appendingPathComponent("tokenizer.json"))
+        XCTAssertTrue(ModelDownloadService.isLocallyReadyForPrewarm(
+            configuration: whisperConfig,
+            whisperBase: whisperRoot,
+            parakeetBase: parakeetRoot
+        ))
     }
 
     private func temporaryRoot() -> URL {

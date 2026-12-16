@@ -767,6 +767,50 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(controller.state, .inserted)
     }
 
+    func testEmptyOrUnchangedPartialsDoNotArmOrResetSilenceAutoStop() async {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine()
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            silenceDetectionEnabled: { true },
+            silenceDurationThreshold: { 0.1 }
+        )
+        defer { controller.cancel() }
+
+        controller.start()
+        await yieldUntil { controller.state == .listening }
+
+        // Empty partial during initial silence must NOT mark the user as having spoken.
+        engine.emit(.partial("   "))
+        for _ in 0..<20 { await Task.yield() }
+        audio.onLevel?(0.01)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertFalse(
+            hasArmedSilenceTimer(controller),
+            "Whitespace/empty partial must not falsely arm silence auto-stop before speech"
+        )
+
+        // Real speech arrives, then silence arms the countdown.
+        engine.emit(.partial("hola"))
+        await waitUntil { controller.transcript == "hola" }
+        audio.onLevel?(0.01)
+        await waitUntil { self.hasArmedSilenceTimer(controller) }
+
+        // A duplicate unchanged partial or empty partial while silent must NOT cancel the armed timer.
+        engine.emit(.partial("hola"))
+        engine.emit(.partial(""))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(
+            hasArmedSilenceTimer(controller),
+            "Unchanged or empty partials must not cancel an active silence countdown"
+        )
+    }
+
     func testPreparationIsVisibleImmediatelyWhilePermissionIsPending() async {
         let audio = FakeAudioCapture()
         audio.holdPermission = true
@@ -1091,6 +1135,131 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(preview.spectrum, .zero)
         XCTAssertEqual(Array(audio.controlEvents.prefix(3)), ["start", "stop", "start"])
         XCTAssertTrue(audio.configurations.allSatisfy { !$0.duckOtherAudio })
+    }
+
+    func testPrewarmPreparesEngineSilentlySoFirstStartDoesNotPrepareAgain() async {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine(identifier: "parakeet")
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            engineConfigurationID: "parakeet:parakeet-tdt-0.6b-v3"
+        )
+        defer { controller.cancel() }
+
+        controller.prewarm(locale: SettingsStore.shared.localeIdentifier)
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertEqual(audio.permissionRequestCount, 0)
+        await waitUntil { engine.preparedLocales.count == 1 }
+        // Let prewarm task finish recording preparedConfiguration.
+        for _ in 0..<20 { await Task.yield() }
+
+        controller.start()
+        await waitUntil { controller.state == .listening }
+
+        XCTAssertEqual(engine.preparedLocales.count, 1,
+                       "First PTT after startup pre-warm must reuse the warmed engine")
+    }
+
+    func testStartCoalescesWithInFlightPrewarmWithoutDuplicatePrepare() async {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine(identifier: "parakeet")
+        let gate = PreparationGate()
+        engine.preparationGate = gate
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            engineConfigurationID: "parakeet:parakeet-tdt-0.6b-v3"
+        )
+        defer { gate.open(); controller.cancel() }
+
+        controller.prewarm(locale: SettingsStore.shared.localeIdentifier)
+        await fulfillment(of: [gate.entered], timeout: 2)
+        XCTAssertEqual(controller.state, .idle)
+
+        controller.start()
+        await waitUntil { controller.state == .preparing && audio.permissionRequestCount == 1 }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(engine.preparedLocales.count, 1,
+                       "Starting dictation during pre-warm must coalesce onto the in-flight prepare")
+
+        gate.open()
+        await waitUntil { controller.state == .listening }
+        XCTAssertEqual(engine.preparedLocales.count, 1)
+    }
+
+    func testCancelWhileAwaitingPrewarmCancelsSessionWithoutAbortingBackgroundWarmup() async {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine(identifier: "parakeet")
+        let gate = PreparationGate()
+        engine.preparationGate = gate
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            engineConfigurationID: "parakeet:parakeet-tdt-0.6b-v3"
+        )
+        defer { gate.open(); controller.cancel() }
+
+        controller.prewarm(locale: SettingsStore.shared.localeIdentifier)
+        await fulfillment(of: [gate.entered], timeout: 2)
+
+        controller.start()
+        await waitUntil { controller.state == .preparing && audio.permissionRequestCount == 1 }
+        for _ in 0..<20 { await Task.yield() }
+
+        // User aborts PTT while cold warm-up is still halfway done.
+        controller.cancel()
+        await waitUntil { controller.state == .idle }
+        XCTAssertEqual(audio.startCount, 0)
+
+        // Background warm-up still completes cleanly.
+        gate.open()
+        for _ in 0..<50 { await Task.yield() }
+
+        // Next PTT immediately reuses the warmed engine without preparing again.
+        controller.start()
+        await waitUntil { controller.state == .listening }
+        XCTAssertEqual(engine.preparedLocales.count, 1)
+    }
+
+    func testReconfigureCancelsStalePrewarmAndPreparesNewEngine() async {
+        let audio = FakeAudioCapture()
+        let first = FakeEngine(identifier: "first")
+        let second = FakeEngine(identifier: "second")
+        let gate = PreparationGate()
+        first.preparationGate = gate
+        let controller = DictationController(
+            audio: audio,
+            engine: first,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            engineConfigurationID: "first:model-a"
+        )
+        defer { gate.open(); controller.cancel() }
+
+        controller.prewarm(locale: SettingsStore.shared.localeIdentifier)
+        await fulfillment(of: [gate.entered], timeout: 2)
+
+        controller.reconfigure(engine: second, configurationID: "second:model-b")
+        gate.open()
+
+        controller.start()
+        await waitUntil { controller.state == .listening }
+        XCTAssertEqual(second.preparedLocales.count, 1)
     }
 
     private func yieldUntil(_ predicate: @escaping @MainActor () -> Bool) async {
