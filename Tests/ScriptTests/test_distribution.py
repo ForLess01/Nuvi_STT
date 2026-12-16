@@ -53,6 +53,13 @@ if "--verify" in args:
     if os.environ.get("FAIL_POSTCHECK") and str(app) == os.environ.get("TARGET") and (app / "Contents/MacOS/Nuvi").read_bytes() == b"candidate": sys.exit(4)
     sys.exit(0)
 if "--entitlements" in args:
+    ent_arg = args[args.index("--entitlements") + 1]
+    if ent_arg.startswith(":"):
+        print("deprecated ':' entitlements syntax is rejected", file=sys.stderr)
+        sys.exit(1)
+    if "--xml" not in args:
+        print("expected --xml when extracting entitlements", file=sys.stderr)
+        sys.exit(1)
     import plistlib
     value = {} if (app / "missing-entitlement").exists() else {"com.apple.security.device.audio-input": True}
     sys.stdout.buffer.write(plistlib.dumps(value)); sys.exit(0)
@@ -118,7 +125,10 @@ print("Identifier=com.nuvi.app\\nAuthority=Apple Development: Fixture (TEAM12345
         candidate, _ = self.apps()
         result = self.run_script("verify-app.sh", candidate, "--identity", IDENTITY)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("--extract-certificates=", self.log.read_text())
+        log_text = self.log.read_text()
+        self.assertIn("--extract-certificates=", log_text)
+        self.assertIn("'--entitlements', '-', '--xml'", log_text)
+        self.assertNotIn(":-", log_text)
 
     def test_copy_comparison_ignores_only_provenance(self):
         candidate, target = self.apps()

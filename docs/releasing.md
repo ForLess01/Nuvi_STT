@@ -28,7 +28,7 @@ Build with the intended existing signing identity, then inspect the artifact:
 ./scripts/build-app.sh release
 codesign --verify --deep --strict --verbose=2 build/Nuvi.app
 codesign -dv --verbose=4 build/Nuvi.app
-codesign -d --entitlements :- build/Nuvi.app
+codesign -d --entitlements - --xml build/Nuvi.app
 ```
 
 Check the signer, TeamIdentifier, hardened runtime, expected entitlements,
