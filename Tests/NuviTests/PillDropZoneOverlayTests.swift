@@ -267,10 +267,8 @@ final class PillDropZoneOverlayTests: XCTestCase {
             modes: ModesStore(),
             textInjector: TestTextInjector()
         )
-        let translation = TranslationCoordinator()
         let controller = PillWindowController(
             controller: dictation,
-            translation: translation,
             screenProvider: { self.standardScreen },
             dropZoneOverlay: overlay
         )

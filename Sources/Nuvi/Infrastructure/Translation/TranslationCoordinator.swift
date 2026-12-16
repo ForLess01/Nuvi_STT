@@ -3,10 +3,53 @@ import Foundation
 import NaturalLanguage
 import Translation
 
-/// Bridges the application use case to Apple's view-scoped TranslationSession.
+/// Bridges the application use case to Apple's Translation framework.
+///
+/// When the detected source-to-target pair is already installed on macOS 26+,
+/// translation runs headlessly via `TranslationSession(installedSource:target:)`
+/// without touching any UI window. When a language pack needs interactive
+/// download or source detection requires the system sheet, `configuration` is
+/// published for the dedicated `TranslationHostController` (independent of
+/// whether the floating pill is visible).
 @MainActor
 final class TranslationCoordinator: ObservableObject, TextTranslating {
     typealias TimeoutScheduler = (UInt64, @escaping @MainActor @Sendable () -> Void) -> () -> Void
+
+    enum PairAvailability: Equatable, Sendable {
+        case installed
+        case supported
+        case unsupported
+    }
+
+    /// Seam for headless translation on macOS 26+ without requiring SwiftUI view
+    /// hosting when the language pair is already installed locally.
+    struct DirectBackend {
+        let checkAvailability: @Sendable (Locale.Language, Locale.Language) async -> PairAvailability
+        let makeSession: (Locale.Language, Locale.Language) -> (
+            translate: (String) async throws -> String,
+            cancel: () -> Void
+        )
+
+        static let live = DirectBackend(
+            checkAvailability: { source, target in
+                let availability = LanguageAvailability()
+                switch await availability.status(from: source, to: target) {
+                case .installed: return .installed
+                case .supported: return .supported
+                case .unsupported: return .unsupported
+                @unknown default: return .supported
+                }
+            },
+            makeSession: { source, target in
+                let session = TranslationSession(installedSource: source, target: target)
+                return (
+                    translate: { text in try await session.translate(text).targetText },
+                    cancel: { session.cancel() }
+                )
+            }
+        )
+    }
+
     @Published private(set) var configuration: TranslationSession.Configuration?
 
     private struct PendingRequest {
@@ -23,9 +66,15 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
     private var deadlineGeneration = UUID()
     private var cancelDeadline: (() -> Void)?
     private var cancelOperation: (() -> Void)?
+    private var directTask: Task<Void, Never>?
     private let translationTimeout: UInt64
     private let preparationTimeout: UInt64
     private let scheduleTimeout: TimeoutScheduler
+    private let directBackend: DirectBackend?
+
+    static func live() -> TranslationCoordinator {
+        TranslationCoordinator(directBackend: .live)
+    }
 
     init(translationTimeout: UInt64 = 5_000_000_000,
          preparationTimeout: UInt64 = 60_000_000_000,
@@ -37,10 +86,12 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
                  action()
              }
              return { timer.cancel() }
-         }) {
+         },
+         directBackend: DirectBackend? = nil) {
         self.translationTimeout = translationTimeout
         self.preparationTimeout = preparationTimeout
         self.scheduleTimeout = scheduleTimeout
+        self.directBackend = directBackend
     }
 
     func translate(_ text: String, to target: TranslationTarget) async throws -> String {
@@ -115,6 +166,43 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
     private func begin(_ request: PendingRequest) {
         if let pending { finish(id: pending.id, result: .failure(CancellationError())) }
         pending = request
+
+        if let directBackend, let sourceLanguage = request.sourceLanguage {
+            armDeadline(id: request.id, duration: translationTimeout)
+            directTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let availability = await directBackend.checkAvailability(sourceLanguage, request.targetLanguage)
+                guard !Task.isCancelled, self.pending?.id == request.id else { return }
+                switch availability {
+                case .installed:
+                    self.performingID = request.id
+                    let session = directBackend.makeSession(sourceLanguage, request.targetLanguage)
+                    self.cancelOperation = session.cancel
+                    self.armDeadline(id: request.id, duration: self.translationTimeout)
+                    do {
+                        let translated = try await session.translate(request.text)
+                        self.finish(id: request.id, result: .success(translated))
+                    } catch is CancellationError {
+                        self.finish(id: request.id, result: .failure(CancellationError()))
+                    } catch {
+                        self.finish(id: request.id, result: .failure(NuviError.translationFailed(error.localizedDescription)))
+                    }
+                case .unsupported:
+                    self.finish(
+                        id: request.id,
+                        result: .failure(NuviError.translationFailed("This language pair is not supported for on-device translation"))
+                    )
+                case .supported:
+                    self.publishViewHostedConfiguration(for: request)
+                }
+            }
+            return
+        }
+
+        publishViewHostedConfiguration(for: request)
+    }
+
+    private func publishViewHostedConfiguration(for request: PendingRequest) {
         if var previous = lastConfiguration,
            previous.source == request.sourceLanguage, previous.target == request.targetLanguage {
             previous.invalidate()
@@ -148,13 +236,18 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
         guard let request = pending, request.id == id else { return }
         pending = nil
         performingID = nil
+        let task = directTask
+        directTask = nil
         let cancel = cancelOperation
         cancelOperation = nil
         deadlineGeneration = UUID()
         cancelDeadline?()
         cancelDeadline = nil
         configuration = nil
-        if case .failure = result { cancel?() }
+        if case .failure = result {
+            task?.cancel()
+            cancel?()
+        }
         request.continuation.resume(with: result)
     }
 }

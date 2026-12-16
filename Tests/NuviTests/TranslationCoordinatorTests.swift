@@ -156,4 +156,119 @@ final class TranslationCoordinatorTests: XCTestCase {
         XCTAssertFalse(translated)
         XCTAssertNil(coordinator.configuration)
     }
+
+    func testInstalledPairTranslatesHeadlesslyWithoutPublishingViewConfiguration() async throws {
+        let clock = Clock()
+        var sessionSource: String?
+        var sessionTarget: String?
+        let backend = TranslationCoordinator.DirectBackend(
+            checkAvailability: { _, _ in .installed },
+            makeSession: { source, target in
+                sessionSource = source.minimalIdentifier
+                sessionTarget = target.minimalIdentifier
+                return (
+                    translate: { _ in "This sentence is written in Spanish." },
+                    cancel: {}
+                )
+            }
+        )
+        let coordinator = TranslationCoordinator(
+            translationTimeout: 5,
+            preparationTimeout: 60,
+            scheduleTimeout: clock.schedule,
+            directBackend: backend
+        )
+
+        let result = try await coordinator.translate("Esta oración está escrita en español.", to: .englishUS)
+
+        XCTAssertEqual(result, "This sentence is written in Spanish.")
+        XCTAssertEqual(sessionSource, "es")
+        XCTAssertEqual(sessionTarget, "en")
+        XCTAssertNil(coordinator.configuration, "Installed pairs must not require view hosting")
+        XCTAssertTrue(clock.durations.allSatisfy { $0 == 5 }, "Headless path must use translation timeout, not 60s preparation")
+    }
+
+    func testUnsupportedPairFailsFastWithoutWaitingForViewHosting() async {
+        let clock = Clock()
+        var sessionCreated = false
+        let backend = TranslationCoordinator.DirectBackend(
+            checkAvailability: { _, _ in .unsupported },
+            makeSession: { _, _ in
+                sessionCreated = true
+                return (translate: { $0 }, cancel: {})
+            }
+        )
+        let coordinator = TranslationCoordinator(
+            translationTimeout: 5,
+            preparationTimeout: 60,
+            scheduleTimeout: clock.schedule,
+            directBackend: backend
+        )
+
+        do {
+            _ = try await coordinator.translate("Esta oración está escrita en español.", to: .englishUS)
+            XCTFail("Expected unsupported language pair to fail fast")
+        } catch let error as NuviError {
+            XCTAssertEqual(error.code, "NUVI-T07")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertFalse(sessionCreated)
+        XCTAssertNil(coordinator.configuration)
+    }
+
+    func testSupportedPairFallsBackToViewHostedConfiguration() async throws {
+        let clock = Clock()
+        let backend = TranslationCoordinator.DirectBackend(
+            checkAvailability: { _, _ in .supported },
+            makeSession: { _, _ in (translate: { _ in "unexpected" }, cancel: {}) }
+        )
+        let coordinator = TranslationCoordinator(
+            translationTimeout: 5,
+            preparationTimeout: 60,
+            scheduleTimeout: clock.schedule,
+            directBackend: backend
+        )
+
+        let request = Task { try await coordinator.translate("Esta oración está escrita en español.", to: .englishUS) }
+        await waitUntil { coordinator.configuration != nil }
+        XCTAssertEqual(clock.durations.last, 60)
+
+        await coordinator.perform(prepare: {}, translate: { _ in "Translated via host" }, cancel: {})
+        let result = try await request.value
+        XCTAssertEqual(result, "Translated via host")
+        XCTAssertNil(coordinator.configuration)
+    }
+
+    func testInstalledPairTimeoutCancelsDirectSession() async {
+        let clock = Clock()
+        var cancellations = 0
+        var translation: CheckedContinuation<String, Never>?
+        let backend = TranslationCoordinator.DirectBackend(
+            checkAvailability: { _, _ in .installed },
+            makeSession: { _, _ in
+                return (
+                    translate: { _ in await withCheckedContinuation { translation = $0 } },
+                    cancel: { cancellations += 1 }
+                )
+            }
+        )
+        let coordinator = TranslationCoordinator(
+            translationTimeout: 5,
+            preparationTimeout: 60,
+            scheduleTimeout: clock.schedule,
+            directBackend: backend
+        )
+
+        let request = Task { try await coordinator.translate("Esta oración está escrita en español.", to: .englishUS) }
+        await waitUntil { translation != nil }
+        clock.callbacks.last?()
+
+        do {
+            _ = try await request.value
+            XCTFail("Expected direct translation timeout")
+        } catch {}
+        XCTAssertEqual(cancellations, 1)
+        translation?.resume(returning: "late")
+    }
 }

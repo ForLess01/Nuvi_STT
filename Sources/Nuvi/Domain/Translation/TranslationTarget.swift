@@ -8,6 +8,10 @@ public enum TranslationTarget: String, CaseIterable, Sendable {
     case englishUS
     case englishUK
     case portugueseBrazil
+    case spanish
+    case french
+    case german
+    case italian
 
     public var label: String {
         switch self {
@@ -15,6 +19,10 @@ public enum TranslationTarget: String, CaseIterable, Sendable {
         case .englishUS: return "English (US)"
         case .englishUK: return "English (UK)"
         case .portugueseBrazil: return "Português (Brasil)"
+        case .spanish: return "Español"
+        case .french: return "Français"
+        case .german: return "Deutsch"
+        case .italian: return "Italiano"
         }
     }
 
@@ -26,6 +34,10 @@ public enum TranslationTarget: String, CaseIterable, Sendable {
         case .englishUS: return Locale.Language(identifier: "en")
         case .englishUK: return Locale.Language(identifier: "en-GB")
         case .portugueseBrazil: return Locale.Language(identifier: "pt")
+        case .spanish: return Locale.Language(identifier: "es")
+        case .french: return Locale.Language(identifier: "fr")
+        case .german: return Locale.Language(identifier: "de")
+        case .italian: return Locale.Language(identifier: "it")
         }
     }
 }

@@ -39,6 +39,10 @@ struct StatusMenuCopy: Equatable {
         case .englishUS: return text("English (US)", "Inglés (EE. UU.)")
         case .englishUK: return text("English (UK)", "Inglés (RU)")
         case .portugueseBrazil: return text("Portuguese (Brazil)", "Portugués (Brasil)")
+        case .spanish: return text("Spanish", "Español")
+        case .french: return text("French", "Francés")
+        case .german: return text("German", "Alemán")
+        case .italian: return text("Italian", "Italiano")
         }
     }
 
@@ -78,7 +82,7 @@ struct StatusMenuCopy: Equatable {
         case .speechAnalyzer:
             return text(
                 "Live revises provisional text as you speak",
-                "En vivo revisa el texto provisional mientras hablás"
+                "En vivo revisa el texto provisional mientras hablas"
             )
         }
     }
@@ -89,28 +93,28 @@ struct StatusMenuCopy: Equatable {
             if modelID.contains("v2") {
                 return text(
                     "Live inserts and revises provisional text while you speak. Parakeet v2 works in Live mode but is optimized for English; use Parakeet v3 for supported multilingual dictation. Incremental recognition uses more CPU and energy than Standard mode.",
-                    "En vivo inserta y revisa texto provisional mientras hablás. Parakeet v2 funciona en modo En vivo, pero está optimizado para inglés; usá Parakeet v3 para dictado multilingüe compatible. El reconocimiento incremental usa más CPU y energía que el modo Estándar."
+                    "En vivo inserta y revisa texto provisional mientras hablas. Parakeet v2 funciona en modo En vivo, pero está optimizado para inglés; usa Parakeet v3 para dictado multilingüe compatible. El reconocimiento incremental usa más CPU y energía que el modo Estándar."
                 )
             }
             return text(
                 "Live inserts and revises provisional text while you speak. Parakeet recognizes overlapping audio windows locally, which uses more CPU and energy than Standard mode.",
-                "En vivo inserta y revisa texto provisional mientras hablás. Parakeet reconoce localmente ventanas de audio superpuestas, por lo que usa más CPU y energía que el modo Estándar."
+                "En vivo inserta y revisa texto provisional mientras hablas. Parakeet reconoce localmente ventanas de audio superpuestas, por lo que usa más CPU y energía que el modo Estándar."
             )
         case .auto:
             return text(
                 "Live inserts and revises provisional text while you speak. SpeechAnalyzer adds little recognition overhead. If Auto falls back to WhisperKit, rolling local decoding keeps Live working but uses more CPU and may update more slowly with larger models.",
-                "En vivo inserta y revisa texto provisional mientras hablás. SpeechAnalyzer añade poca carga de reconocimiento. Si Auto cambia a WhisperKit, la decodificación local progresiva mantiene En vivo funcionando, pero usa más CPU y puede actualizar más lento con modelos grandes."
+                "En vivo inserta y revisa texto provisional mientras hablas. SpeechAnalyzer añade poca carga de reconocimiento. Si Auto cambia a WhisperKit, la decodificación local progresiva mantiene En vivo funcionando, pero usa más CPU y puede actualizar más lento con modelos grandes."
             )
         case .speechAnalyzer:
             return text(
                 "Live inserts and revises provisional text while you speak. SpeechAnalyzer already recognizes continuously, so the additional resource use is small and mainly comes from frequent text-field updates.",
-                "En vivo inserta y revisa texto provisional mientras hablás. SpeechAnalyzer ya reconoce de forma continua, así que el uso adicional de recursos es pequeño y proviene principalmente de las actualizaciones frecuentes del campo de texto."
+                "En vivo inserta y revisa texto provisional mientras hablas. SpeechAnalyzer ya reconoce de forma continua, así que el uso adicional de recursos es pequeño y proviene principalmente de las actualizaciones frecuentes del campo de texto."
             )
         case .whisperKit:
             if modelID.contains("large") || modelID.contains("medium") {
                 return text(
                     "Live is supported with this Whisper model, but each provisional revision reprocesses the accumulated audio locally. Expect higher CPU, Neural Engine and memory use, plus slower updates than Tiny, Base, Small or Parakeet.",
-                    "En vivo es compatible con este modelo Whisper, pero cada revisión provisional vuelve a procesar localmente el audio acumulado. Esperá mayor uso de CPU, Neural Engine y memoria, además de actualizaciones más lentas que con Tiny, Base, Small o Parakeet."
+                    "En vivo es compatible con este modelo Whisper, pero cada revisión provisional vuelve a procesar localmente el audio acumulado. Espera mayor uso de CPU, Neural Engine y memoria, además de actualizaciones más lentas que con Tiny, Base, Small o Parakeet."
                 )
             }
             return text(

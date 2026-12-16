@@ -66,4 +66,14 @@ final class PillViewTests: XCTestCase {
             "LIVE"
         )
     }
+
+    func testStateLabelsAreLocalizedInEnglishAndSpanish() {
+        XCTAssertEqual(PillDisplayText.stateLabel(for: .listening, language: .english), "Listening…")
+        XCTAssertEqual(PillDisplayText.stateLabel(for: .listening, language: .spanish), "Escuchando…")
+        XCTAssertEqual(PillDisplayText.stateLabel(for: .transcribing, language: .english), "Transcribing…")
+        XCTAssertEqual(PillDisplayText.stateLabel(for: .transcribing, language: .spanish), "Transcribiendo…")
+        XCTAssertEqual(PillDisplayText.stateLabel(for: .preparing, language: .spanish), "Preparando…")
+        XCTAssertEqual(PillDisplayText.stateLabel(for: .inserted, language: .spanish), "Insertado")
+        XCTAssertEqual(PillDisplayText.stateLabel(for: .copied, language: .spanish), "Copiado")
+    }
 }

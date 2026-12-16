@@ -37,7 +37,7 @@ include speech models. Prefer a source build? See [development](docs/development
 | Feature | What it does |
 | --- | --- |
 | **Toggle or push to talk** | Dictate hands-free, or hold a shortcut and release to finish. |
-| **Native audio ducking** | Optionally lower other audio while recording; enabled by default. |
+| **Audio ducking** | Smoothly lower output audio while recording and restore it on stop; enabled by default. |
 | **On-device engines** | Choose Apple SpeechAnalyzer, WhisperKit or Parakeet in the Models Library. |
 | **A visible—or quiet—interface** | Ferrofluid pill and menu-bar status, with independent visibility controls. |
 | **LIVE & translation · Beta** | Insert text progressively or translate output with Apple's Translation framework. |
@@ -126,8 +126,9 @@ comparative speed or accuracy benchmark.
   The standard bundle stores its local history at
   `~/Library/Application Support/com.nuvi.app/history.json`.
 - **Translation is optional and Beta.** Output can remain in the original
-  language or target English (US), English (UK) or Portuguese (Brazil).
-  Supported pairs and downloaded language assets depend on Apple's framework.
+  language or target English (US), English (UK), Portuguese (Brazil), Spanish,
+  French, German or Italian. Supported pairs and downloaded language assets
+  depend on Apple's framework.
 - **Models are local after download.** Availability and preparation differ by
   engine; selecting a model is not proof that it is ready for offline use.
 - **Update notices contact GitHub for release metadata**, not your recordings

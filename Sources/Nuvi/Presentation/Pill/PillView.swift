@@ -1,11 +1,9 @@
 import SwiftUI
-import Translation
 
 /// The SuperWhisper-style pill: a dark glass capsule with the circular ferrofluid
 /// visualizer on the left and the live transcript (or state) on the right.
 struct PillView: View {
     @ObservedObject var controller: DictationController
-    @ObservedObject var translation: TranslationCoordinator
     @ObservedObject var ferrofluid: FerrofluidSettingsStore = .shared
     @ObservedObject private var localization = LocalizationStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,9 +18,6 @@ struct PillView: View {
         .background(background)
         .shadow(color: isError ? NuviPalette.lavender.opacity(0.32) : .clear, radius: isError ? 16 : 0, y: 0)
         .fixedSize()
-        .translationTask(translation.configuration) { session in
-            await translation.perform(using: session)
-        }
     }
 
     private var ferrofluidCircle: some View {
@@ -161,20 +156,24 @@ struct PillView: View {
     }
 
     private var stateLabel: String {
-        switch controller.state {
-        case .idle: return "Nuvi"
-        case .preparing: return tr("Preparing…", "Preparando…")
-        case .listening: return "Listening…"
-        case .transcribing: return "Transcribing…"
-        case .inserted: return tr("Inserted", "Insertado")
-        case .copied: return tr("Copied", "Copiado")
-        case .notice(let message): return message
-        case .error(let message): return message
-        }
+        PillDisplayText.stateLabel(for: controller.state, language: localization.language)
     }
 }
 
 enum PillDisplayText {
+    static func stateLabel(for state: DictationState, language: AppLanguage) -> String {
+        let spanish = language == .spanish
+        switch state {
+        case .idle: return "Nuvi"
+        case .preparing: return spanish ? "Preparando…" : "Preparing…"
+        case .listening: return spanish ? "Escuchando…" : "Listening…"
+        case .transcribing: return spanish ? "Transcribiendo…" : "Transcribing…"
+        case .inserted: return spanish ? "Insertado" : "Inserted"
+        case .copied: return spanish ? "Copiado" : "Copied"
+        case .notice(let message): return message
+        case .error(let message): return message
+        }
+    }
     static func resolve(
         state: DictationState,
         transcript: String,

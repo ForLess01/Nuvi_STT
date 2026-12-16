@@ -260,10 +260,8 @@ final class PillWindowControllerTests: XCTestCase {
             modes: ModesStore(),
             textInjector: TestTextInjector()
         )
-        let translation = TranslationCoordinator()
         return PillWindowController(
             controller: dictation,
-            translation: translation,
             screenProvider: { testScreen },
             dropZoneOverlay: overlay
         )
