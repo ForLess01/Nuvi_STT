@@ -53,6 +53,7 @@ private struct DictationPage: View {
 
     var body: some View {
         toggleRow
+        liveRow
         section(copy.mode, detail: copy.cycleHint(model.shortcuts.cycleMode.displayString)) {
             if modes.modes.count > Self.visibleModes {
                 ScrollView { modeRows }.frame(height: 36 * CGFloat(Self.visibleModes))
@@ -77,6 +78,23 @@ private struct DictationPage: View {
         .buttonStyle(HighlightButtonStyle(isOn: model.isSessionActive))
         // Nothing to stop once the recording is being transcribed.
         .disabled(model.dictationState == .transcribing)
+    }
+
+    private var liveRow: some View {
+        HStack(spacing: 8) {
+            NuviBadge { Image(systemName: "text.cursor") }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(copy.deliveryLabel(.live))
+                Text(copy.liveHint).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Toggle(copy.deliveryLabel(.live), isOn: $model.isLive)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 6)
+        .help(model.liveDetail(copy))
     }
 
     private var modeRows: some View {
@@ -173,14 +191,6 @@ private struct QuickSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            row(copy.dictation) {
-                Picker(copy.dictation, selection: $model.deliveryMode) {
-                    ForEach(DictationDeliveryMode.allCases, id: \.self) { Text(copy.deliveryLabel($0)).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-            .help(model.liveDetail(copy))
             row(copy.translation) {
                 Picker(copy.translation, selection: $model.translationTarget) {
                     ForEach(TranslationTarget.allCases, id: \.self) { Text(copy.translationLabel($0)).tag($0) }

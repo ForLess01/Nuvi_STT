@@ -98,6 +98,11 @@ final class MenuPopupModel: ObservableObject {
         }
     }
 
+    var isLive: Bool {
+        get { deliveryMode == .live }
+        set { deliveryMode = newValue ? .live : .standard }
+    }
+
     var translationTarget: TranslationTarget {
         get { settings.translationTarget }
         set { settings.translationTarget = newValue }

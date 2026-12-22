@@ -63,6 +63,7 @@ struct StatusMenuCopy: Equatable {
     var copyTranscription: String { text("Copy transcription", "Copiar transcripción") }
     var copied: String { text("Copied", "Copiado") }
     var dictation: String { text("Dictation", "Dictado") }
+    var liveHint: String { text("Types while it listens", "Escribe mientras escucha") }
     var mode: String { text("Mode", "Modo") }
     var recentTranscriptions: String { text("Recent Transcriptions", "Transcripciones recientes") }
     var translation: String { text("Translation (Beta)", "Traducción (Beta)") }

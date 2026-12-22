@@ -74,6 +74,16 @@ final class MenuPopupTests: XCTestCase {
         XCTAssertEqual(confirmations, 2, "Going back to Standard needs no confirmation")
     }
 
+    func testTheLiveSwitchChoosesTheDeliveryMode() {
+        settings.hasAcknowledgedLiveMode = true
+        let model = makeModel()
+        XCTAssertFalse(model.isLive)
+        model.isLive = true
+        XCTAssertEqual(settings.dictationDeliveryMode, .live)
+        model.isLive = false
+        XCTAssertEqual(settings.dictationDeliveryMode, .standard)
+    }
+
     func testAcknowledgedLiveKeepsThePopupOpen() {
         settings.hasAcknowledgedLiveMode = true
         let model = makeModel()
