@@ -752,10 +752,25 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         let read: (token: UUID, task: Task<ModelReadSnapshot, Error>)
         if let existing = readCopyTasks[modelId] { read = existing }
         else {
-            let root = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
-                .appendingPathComponent("Readers/\(sessionPrefix)\(UUID().uuidString)")
+            let readers = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
+                .appendingPathComponent("Readers")
+            let root = readers.appendingPathComponent("\(sessionPrefix)\(UUID().uuidString)")
             let copy = snapshotCopyOperation
-            let task = Task.detached(priority: .utility) {
+            let lasting = Self.lastingReaderName(for: model, canonical: canonical).map(readers.appendingPathComponent)
+            let task = Task.detached(priority: .userInitiated) {
+                if let lasting {
+                    let directory = lasting.appendingPathComponent(canonical.lastPathComponent)
+                    if !Self.isComplete(model, directory: directory) {
+                        // Complete or absent: the copy gets its lasting name in one step.
+                        defer { try? FileManager.default.removeItem(at: root) } // only there after a failure
+                        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                        try (copy ?? FileManager.default.copyItem)(canonical, root.appendingPathComponent(canonical.lastPathComponent))
+                        if FileManager.default.fileExists(atPath: lasting.path) { try FileManager.default.removeItem(at: lasting) }
+                        try FileManager.default.moveItem(at: root, to: lasting)
+                    }
+                    guard Self.isComplete(model, directory: directory) else { throw DownloadServiceError.invalidModel }
+                    return ModelReadSnapshot(directory: directory, ownedRoot: lasting, outlivesSession: true)
+                }
                 let directory = root.appendingPathComponent(canonical.lastPathComponent)
                 let snapshot = ModelReadSnapshot(directory: directory, ownedRoot: root)
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -781,6 +796,29 @@ public final class ModelDownloadService: NSObject, ObservableObject {
             if readCopyTasks[modelId]?.token == read.token { readCopyTasks.removeValue(forKey: modelId) }
             throw error
         }
+    }
+
+    /// macOS prepares a model for the Neural Engine once per path, and Parakeet's encoder
+    /// needs more than ten seconds. Its copy keeps the same path until the model changes.
+    private nonisolated static func lastingReaderName(for model: AppModel, canonical: URL) -> String? {
+        guard model.engine == .parakeet,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: canonical.path),
+              let file = attributes[.systemFileNumber] as? Int,
+              let modified = attributes[.modificationDate] as? Date else { return nil }
+        return "\(model.id)-\(file)-\(Int(modified.timeIntervalSince1970))"
+    }
+
+    private func lastingReader(for model: AppModel) -> URL? {
+        guard let canonical = try? canonicalDirectory(for: model),
+              let name = Self.lastingReaderName(for: model, canonical: canonical),
+              let workspace = try? ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride) else { return nil }
+        return workspace.appendingPathComponent("Readers/\(name)")
+    }
+
+    private func lastingReaderNames() -> Set<String> {
+        Set(catalog.compactMap { model in
+            (try? canonicalDirectory(for: model)).flatMap { Self.lastingReaderName(for: model, canonical: $0) }
+        })
     }
 
     private enum DownloadServiceError: LocalizedError {
@@ -957,7 +995,10 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     public func deleteModel(modelId: String) {
         guard let model = catalog.first(where: { $0.id == modelId }), deletionTasks[modelId] == nil else { return }
         modelRevisions[modelId, default: 0] += 1
-        readSnapshots.removeValue(forKey: modelId)
+        let snapshot = readSnapshots.removeValue(forKey: modelId)?.value
+        snapshot?.discardAfterUse()
+        // Without a reader nobody else would remove the copy.
+        let unusedReader = snapshot == nil ? lastingReader(for: model) : nil
 #if canImport(WhisperKit)
         whisperTokenizers.removeValue(forKey: modelId)
 #endif
@@ -971,7 +1012,11 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         let parakeetBase = parakeetModelBaseOverride
         deletionTasks[modelId] = Task { [weak self] in
             await provider?.value
-            _ = try? await readCopy?.task.value
+            if let copied = try? await readCopy?.task.value {
+                copied.discardAfterUse()
+            } else if let unusedReader {
+                await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: unusedReader) }.value
+            }
             do {
                 if let operation { try await operation(modelId) }
                 else {
@@ -1027,15 +1072,18 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     public func reclaimOrphanedWorkspaceArtifacts() {
         let baseOverride = modelDownloadBaseOverride
         let prefix = sessionPrefix
+        let lasting = lastingReaderNames()
         Task.detached(priority: .utility) {
             guard let workspace = try? ModelStorage.downloadWorkspace(whisperBase: baseOverride) else { return }
-            ModelStorage.reclaimOrphanedArtifacts(in: workspace, keepingSessionPrefix: prefix)
+            ModelStorage.reclaimOrphanedArtifacts(in: workspace, keepingSessionPrefix: prefix, readers: lasting)
         }
     }
 
     internal func reclaimOrphanedWorkspaceArtifactsSync() {
         guard let workspace = try? ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride) else { return }
-        ModelStorage.reclaimOrphanedArtifacts(in: workspace, keepingSessionPrefix: sessionPrefix)
+        ModelStorage.reclaimOrphanedArtifacts(
+            in: workspace, keepingSessionPrefix: sessionPrefix, readers: lastingReaderNames()
+        )
     }
 
     /// Synchronously deletes active read snapshots owned by this session on

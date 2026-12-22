@@ -233,6 +233,57 @@ final class ModelPreparationTests: XCTestCase {
         )
     }
 
+    /// A new path makes macOS prepare the model again, which takes more than ten seconds.
+    func testParakeetKeepsTheSameCopyUntilTheModelChangesOrIsDeleted() async throws {
+        let root = temporaryRoot()
+        let parakeet = AppModel(id: "parakeet-test-v3", name: "Test", desc: "Fixture", engine: .parakeet,
+                                accuracy: 1, speed: 1, sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: "v3")
+        let canonical = try XCTUnwrap(ModelStorage.parakeetDirectory(version: "v3", root: root))
+        let required = try XCTUnwrap(ModelStorage.parakeetRequiredFiles(version: "v3"))
+        func writeModel() throws {
+            for bundle in required.bundles {
+                let directory = canonical.appendingPathComponent(bundle)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try Data("model".utf8).write(to: directory.appendingPathComponent("model.mil"))
+            }
+            try Data(#"{"0":"a"}"#.utf8).write(to: canonical.appendingPathComponent(required.vocabulary))
+        }
+        func launch() -> ModelDownloadService {
+            ModelDownloadService(testingCatalog: [parakeet], modelDownloadBase: root, parakeetModelBase: root,
+                                 stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload })
+        }
+        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+        try writeModel()
+
+        let first = launch()
+        var snapshot: ModelReadSnapshot? = try await first.prepareModelSnapshot(modelId: parakeet.id)
+        let directory = try XCTUnwrap(snapshot?.directory)
+        XCTAssertNotEqual(directory, canonical)
+        first.cleanupActiveSessionSnapshots()
+        snapshot = nil
+
+        let second = launch()
+        second.reclaimOrphanedWorkspaceArtifactsSync()
+        snapshot = try await second.prepareModelSnapshot(modelId: parakeet.id)
+        XCTAssertEqual(snapshot?.directory.path, directory.path)
+
+        second.deleteModel(modelId: parakeet.id)
+        await waitUntil { !exists(canonical) }
+        XCTAssertTrue(exists(directory), "Still being read")
+        snapshot = nil
+        await waitUntil { !exists(directory) }
+        XCTAssertFalse(exists(directory))
+
+        try writeModel()
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: canonical.path)
+        let third = launch()
+        let replaced = try await third.prepareModelSnapshot(modelId: parakeet.id).directory
+        XCTAssertNotEqual(replaced.path, directory.path)
+        third.deleteModel(modelId: parakeet.id)
+        await waitUntil { !exists(replaced) }
+        XCTAssertFalse(exists(replaced), "Nobody reads it, so deleting the model removes it")
+    }
+
     func testParakeetManifestMatchesV2V3Int8ComputeConfiguration() {
         for version: AsrModelVersion in [.v2, .v3] {
             let manifest = ParakeetEngine.localModelManifest(version: version)

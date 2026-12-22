@@ -84,7 +84,8 @@ public enum ModelStorage {
     /// never touched, so concurrent downloads or readers remain safe.
     nonisolated static func reclaimOrphanedArtifacts(
         in workspace: URL,
-        keepingSessionPrefix sessionPrefix: String
+        keepingSessionPrefix sessionPrefix: String,
+        readers lasting: Set<String> = []
     ) {
         guard !sessionPrefix.isEmpty else { return }
         let manager = FileManager.default
@@ -95,7 +96,8 @@ public enum ModelStorage {
                 includingPropertiesForKeys: nil,
                 options: []
             ) else { continue }
-            for entry in entries where !entry.lastPathComponent.hasPrefix(sessionPrefix) {
+            for entry in entries where !entry.lastPathComponent.hasPrefix(sessionPrefix)
+                && !lasting.contains(entry.lastPathComponent) {
                 do {
                     try manager.removeItem(at: entry)
                 } catch {
@@ -113,13 +115,20 @@ public enum ModelStorage {
 final class ModelReadSnapshot: @unchecked Sendable {
     let directory: URL
     private let ownedRoot: URL
-    private let cleanedUp = OSAllocatedUnfairLock(initialState: false)
+    /// Starts as cleaned up when the copy also serves the next launches.
+    private let cleanedUp: OSAllocatedUnfairLock<Bool>
 #if canImport(WhisperKit)
     var whisperTokenizer: (any WhisperTokenizer)?
 #endif
-    init(directory: URL, ownedRoot: URL) {
+    init(directory: URL, ownedRoot: URL, outlivesSession: Bool = false) {
         self.directory = directory
         self.ownedRoot = ownedRoot
+        cleanedUp = OSAllocatedUnfairLock(initialState: outlivesSession)
+    }
+
+    /// The model was deleted: its copy goes too, once nobody reads it.
+    func discardAfterUse() {
+        cleanedUp.withLock { $0 = false }
     }
 
     private func claimCleanup() -> Bool {
