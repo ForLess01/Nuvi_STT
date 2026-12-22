@@ -93,7 +93,7 @@ text delivery.
 | Application | Dictation state, cancellation, hotkeys and delivery orchestration | [DictationController](../Sources/Nuvi/Application/DictationController.swift) |
 | Domain | Transcription contract, states and models | [TranscriptionEngine](../Sources/Nuvi/Domain/Dictation/TranscriptionEngine.swift) |
 | Infrastructure | Audio, speech adapters, insertion, settings, translation and updates | [Infrastructure](../Sources/Nuvi/Infrastructure/) |
-| Presentation | Menu bar, floating pill, Metal visualizer and settings | [Presentation](../Sources/Nuvi/Presentation/) |
+| Presentation | Menu bar popup, floating pill, ferrofluid simulation with its Metal renderer, and settings | [Presentation](../Sources/Nuvi/Presentation/) |
 
 Speech adapters are `SpeechAnalyzerEngine`, `WhisperKitEngine`,
 `ParakeetEngine` and `HybridTranscriptionEngine`. The default preference is
