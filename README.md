@@ -40,7 +40,7 @@ include speech models. Prefer a source build? See [development](docs/development
 | **Audio ducking** | Smoothly lower output audio while recording and restore it on stop; enabled by default. |
 | **On-device engines** | Choose Apple SpeechAnalyzer, WhisperKit or Parakeet in the Models Library. |
 | **A visible—or quiet—interface** | Dark Liquid Glass pill and menu-bar status, with independent visibility controls. |
-| **Simulated ferrofluid** | A particle fluid with surface tension, viscosity and magnetic repulsion: your voice makes it stretch, split and merge. |
+| **Simulated ferrofluid** | A pool over a magnet that breaks into a crown of peaks. They repel each other, swing with surface tension and throw drops: bass lifts the center, consonants the rim. |
 | **Menu bar popup** | Start or stop dictation, switch modes, copy recent transcriptions and change everyday settings. |
 | **LIVE & translation · Beta** | Insert text progressively or translate output with Apple's Translation framework. |
 | **Your writing workflow** | Recent transcriptions, vocabulary replacements and modes for formatting or app-specific preferences. |

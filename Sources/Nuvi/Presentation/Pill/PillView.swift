@@ -16,7 +16,8 @@ struct PillView: View {
         .padding(.leading, 10)
         .padding(.trailing, 18)
         .padding(.vertical, 10)
-        .glassEffect(.regular.tint(NuviPalette.charcoal.opacity(0.62)), in: .capsule)
+        .background(NuviSurface.glassDim, in: .capsule)
+        .glassEffect(.regular, in: .capsule)
         .background { PillMist(energy: mistEnergy) }
         .fixedSize()
         // Always dark, also on a light desktop.
@@ -116,7 +117,8 @@ struct PillView: View {
 }
 
 /// A dark haze that melts the glass into the desktop. It follows the capsule, so
-/// it is as soft at the ends as in the middle. The panel keeps 34 pt free for it.
+/// it is as soft at the ends as in the middle, and leaves the inside empty: the
+/// glass must refract the desktop, not the haze. The panel keeps 34 pt free for it.
 private struct PillMist: View {
     let energy: Double
 
@@ -137,7 +139,9 @@ private struct PillMist: View {
                 .padding(-2)
                 .blur(radius: 12)
                 .opacity(0.05 + 0.24 * energy)
+            Capsule().blendMode(.destinationOut)
         }
+        .compositingGroup()
         .animation(.easeOut(duration: 0.18), value: energy)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

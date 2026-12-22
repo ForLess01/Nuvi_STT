@@ -1,30 +1,11 @@
 /// The ferrofluid shader, embedded as source and compiled at runtime.
 ///
-/// It only draws: all motion comes from `FerrofluidSimulation`. The particles are
-/// blended into one smooth height field, its contour is the liquid's surface and
-/// its slope gives the normal of a glossy black oil under a soft light.
-/// The spikes style also stretches that surface along the magnetic field lines.
+/// It only draws: all motion comes from `FerrofluidCrown`. The pool, its peaks and
+/// the drops are one distance field in 3D, blended the way surface tension joins
+/// them and lit as glossy oil.
 let FerrofluidShaderSource = """
 #include <metal_stdlib>
 using namespace metal;
-
-// Scalars only (not float3) keep the Swift and Metal layouts identical.
-struct Uniforms {
-    float2 resolution;
-    float time;
-    float kernelRadius;
-    float particleCount;
-    float spikeHeight; // 0 in the organic style
-    float spikeCount;
-    float spikiness;
-    float viscosity;
-    float fluidR;
-    float fluidG;
-    float fluidB;
-    float bgR;
-    float bgG;
-    float bgB;
-};
 
 struct VOut {
     float4 position [[position]];
@@ -40,83 +21,134 @@ vertex VOut nuvi_vertex(uint vid [[vertex_id]]) {
     return o;
 }
 
-constant float surfaceLevel = 0.80;
+// Scalars only (not float3) keep the Swift and Metal layouts identical.
+struct Uniforms {
+    float2 resolution;
+    float poolRadius;
+    float peakCount;
+    float dropCount;
+    float sharpness;
+    float blend;
+    float tipRadius;
+    float tilt;
+    float fluidR;
+    float fluidG;
+    float fluidB;
+    float bgR;
+    float bgG;
+    float bgB;
+};
 
-// Rosensweig spikes stand along the field lines, so they pull the surface outward.
-static inline float2 alongFieldLines(float2 p, constant Uniforms& u) {
-    if (u.spikeHeight <= 0.001) { return p; }
-    float angle = atan2(p.y, p.x) + 0.10 * sin(u.time * 0.6);
-    float wave = 0.5 + 0.5 * cos(angle * round(max(3.0, u.spikeCount)));
-    float cone = pow(wave, max(1.0, u.spikiness * 1.6));
-    // Only the rim breaks up; the core under the magnet stays smooth.
-    float rim = smoothstep(0.7, 2.1, length(p) / u.kernelRadius);
-    return p / (1.0 + 0.55 * u.spikeHeight * rim * (cone - 0.12));
-}
+// base: xyz on the pool, w its radius. tip: xyz, w unused.
+struct Peak { float4 base; float4 tip; };
 
-static inline float liquidField(float2 uv, constant Uniforms& u, constant float2* particles) {
-    float2 p = alongFieldLines(uv, u);
-    float inverse = 1.0 / (u.kernelRadius * u.kernelRadius);
-    float sum = 0.0;
-    int count = int(u.particleCount);
+// A smooth union of every body: exp(-distance / blend) adds up without creases, so
+// the oil has no facets, and the order of the bodies does not matter.
+static inline float liquidDistance(float3 p, constant Uniforms& u,
+                                   constant Peak* peaks, constant float4* drops) {
+    float3 squash = float3(1.0, 1.0, 1.0 / 0.62);
+    float3 q = p * squash;
+    float scaled = length(q);
+    float pool = scaled * (scaled - u.poolRadius) / max(length(q * squash), 0.001);
+    // Far away the sum underflows; everything is well inside the unit chamber.
+    float inverse = 1.0 / u.blend;
+    float sum = exp(-clamp(pool * inverse, -60.0, 60.0));
+
+    int count = int(u.peakCount);
     for (int i = 0; i < count; i++) {
-        float2 d = p - particles[i];
-        float w = max(0.0, 1.0 - dot(d, d) * inverse);
-        sum += w * w;
+        float3 a = peaks[i].base.xyz;
+        float3 axis = peaks[i].tip.xyz - a;
+        float t = clamp(dot(p - a, axis) / max(dot(axis, axis), 1e-5), 0.0, 1.0);
+        // Surface tension keeps the flanks hollow and the very tip round.
+        float width = peaks[i].base.w * pow(1.0 - t, u.sharpness) + u.tipRadius;
+        sum += exp(-clamp((length(p - a - axis * t) - width) * inverse, -60.0, 60.0));
     }
-    return sum;
+    int dropCount = int(u.dropCount);
+    for (int i = 0; i < dropCount; i++) {
+        sum += exp(-clamp((length(p - drops[i].xyz) - drops[i].w) * inverse, -60.0, 60.0));
+    }
+    return -u.blend * log(sum);
 }
 
-// A studio seen in the oil: a large soft light above, a faint strip below.
-static inline float studio(float3 r) {
-    float key = smoothstep(0.62, 0.93, dot(r, normalize(float3(-0.48, 0.62, 0.62))));
-    float strip = smoothstep(0.80, 0.97, dot(r, normalize(float3(0.60, -0.62, 0.50)))) * 0.35;
-    return key + strip;
+// The room the oil reflects: a softbox above, a side strip and the bright chamber.
+// Most of it is dark, which is what makes the oil look black and wet.
+static inline float3 room(float3 r, float3 background) {
+    float above = dot(r, normalize(float3(-0.35, 0.62, 0.70)));
+    float box = smoothstep(0.85, 0.96, above) + 0.10 * smoothstep(0.10, 0.80, above);
+    float strip = smoothstep(0.90, 0.98, dot(r, normalize(float3(0.86, 0.05, 0.45))));
+    float back = smoothstep(0.92, 0.99, dot(r, normalize(float3(0.25, -0.85, 0.35))));
+    float3 floor = background * smoothstep(0.10, -0.55, r.z) * 0.45;
+    return float3(0.96, 0.97, 1.0) * (box * 1.35 + strip * 0.60 + back * 0.35) + floor;
+}
+
+static inline float4 sampleColor(float2 uv, float pixel, constant Uniforms& u,
+                                 constant Peak* peaks, constant float4* drops) {
+    float3 background = float3(u.bgR, u.bgG, u.bgB);
+    float3 liquid = float3(u.fluidR, u.fluidG, u.fluidB);
+    float fromCenter = length(uv);
+
+    float3 chamber = background * (1.0 - 0.13 * smoothstep(0.55, 1.0, fromCenter));
+
+    float c = cos(u.tilt), s = sin(u.tilt);
+    // The camera leans back; rays are parallel.
+    float3 forward = float3(0.0, s, -c);
+    float3 up = float3(0.0, c, s);
+    float3 origin = float3(uv.x, 0.0, 0.0) + up * uv.y - forward * 1.3;
+
+    float travel = 0.0;
+    float nearest = 1.0;
+    bool hit = false;
+    float3 p = origin;
+    for (int i = 0; i < 48; i++) {
+        p = origin + forward * travel;
+        float d = liquidDistance(p, u, peaks, drops);
+        nearest = min(nearest, d);
+        if (d < 0.0015) { hit = true; break; }
+        travel += d * 0.82;
+        if (travel > 2.6) { break; }
+    }
+
+    if (!hit) {
+        // The liquid darkens the chamber right around it.
+        float shade = exp(-max(nearest, 0.0) * 16.0) * 0.34;
+        float3 color = chamber * (1.0 - shade);
+        float edge = 1.0 - smoothstep(0.0, pixel, nearest);
+        return float4(mix(color, liquid, edge), 1.0);
+    }
+
+    float2 e = float2(1.0, -1.0) * 0.003;
+    float3 normal = normalize(
+        e.xyy * liquidDistance(p + e.xyy, u, peaks, drops) + e.yyx * liquidDistance(p + e.yyx, u, peaks, drops) +
+        e.yxy * liquidDistance(p + e.yxy, u, peaks, drops) + e.xxx * liquidDistance(p + e.xxx, u, peaks, drops));
+    float open = clamp(0.35 + liquidDistance(p + normal * 0.07, u, peaks, drops) / 0.07 * 0.65, 0.0, 1.0);
+
+    // Light directions are fixed to the viewer.
+    float3 n = float3(normal.x, dot(normal, up), -dot(normal, forward));
+    float3 reflected = reflect(float3(0.0, 0.0, -1.0), n);
+    float fresnel = 0.07 + 0.93 * pow(1.0 - max(n.z, 0.0), 5.0);
+    float diffuse = max(dot(n, normalize(float3(-0.35, 0.62, 0.70))), 0.0);
+    float3 oil = liquid * (0.45 + 0.75 * diffuse) * open;
+    float3 tint = mix(float3(1.0), liquid / max(max(liquid.r, liquid.g), max(liquid.b, 0.001)), 0.25);
+    oil += room(reflected, background) * (0.42 + fresnel) * open * tint;
+    return float4(oil, 1.0);
 }
 
 fragment float4 nuvi_fragment(VOut in [[stage_in]],
-                              constant Uniforms& u [[buffer(0)]],
-                              constant float2* particles [[buffer(1)]]) {
-    float2 uv = in.uv;
-    float fromCenter = length(uv);
+                           constant Uniforms& u [[buffer(0)]],
+                           constant Peak* peaks [[buffer(1)]],
+                           constant float4* drops [[buffer(2)]]) {
     float pixel = 2.0 / max(min(u.resolution.x, u.resolution.y), 1.0);
-    float disk = smoothstep(1.0, 1.0 - 1.5 * pixel, fromCenter);
+    float disk = smoothstep(1.0, 1.0 - 1.5 * pixel, length(in.uv));
     if (disk <= 0.001) { return float4(0.0); }
-
-    float2 e = float2(max(0.006, pixel * 0.5), 0.0);
-    float value = liquidField(uv, u, particles);
-    float2 slope = float2(
-        liquidField(uv + e.xy, u, particles) - liquidField(uv - e.xy, u, particles),
-        liquidField(uv + e.yx, u, particles) - liquidField(uv - e.yx, u, particles)
-    ) / (2.0 * e.x);
-
-    // Distance to the surface in chamber units keeps the edge crisp at any size.
-    float depth = (value - surfaceLevel) / max(length(slope), 0.5);
-    float softness = pixel * (0.75 + u.viscosity * 6.0);
-    float ink = smoothstep(-softness, softness, depth) * smoothstep(0.97, 0.90, fromCenter);
-
-    // Drops bulge: steep at the edge, almost flat on top.
-    float body = max(value - surfaceLevel, 0.0) / 3.2;
-    float curve = 0.5 / (sqrt(body + 0.02) * (1.0 + body) * (1.0 + body)) / 3.2;
-    float3 normal = normalize(float3(-slope * curve * 0.17, 1.0));
-
-    float3 background = float3(u.bgR, u.bgG, u.bgB);
-    float3 liquid = float3(u.fluidR, u.fluidG, u.fluidB);
-    float backgroundLight = dot(background, float3(0.299, 0.587, 0.114));
-
-    float shadow = smoothstep(0.0, 2.4, liquidField(uv + float2(-0.025, 0.05), u, particles));
-    float3 chamber = background * (1.0 - 0.16 * shadow);
-    chamber *= 1.0 - 0.10 * smoothstep(0.62, 1.0, fromCenter);
-
-    float3 reflected = reflect(float3(0.0, 0.0, -1.0), normal);
-    float facing = max(normal.z, 0.0);
-    float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 5.0);
-    float diffuse = max(dot(normal, normalize(float3(-0.45, 0.60, 0.80))), 0.0);
-    float3 oil = liquid * (0.72 + 0.42 * diffuse);
-    oil += studio(reflected) * (0.55 + fresnel) * mix(float3(0.96, 0.97, 1.0), liquid, 0.20);
-    // Near the edge the oil mirrors the chamber around it.
-    oil += background * fresnel * (0.10 + 0.22 * backgroundLight);
-
-    float3 color = mix(chamber, oil, ink);
-    return float4(clamp(color, 0.0, 1.0), disk);
+    // The pill is tiny, so thin peaks need more than one sample per pixel.
+    int side = u.resolution.x < 220.0 ? 3 : 2;
+    float3 sum = float3(0.0);
+    for (int y = 0; y < side; y++) {
+        for (int x = 0; x < side; x++) {
+            float2 offset = (float2(x, y) + 0.5) / float(side) - 0.5;
+            sum += sampleColor(in.uv + offset * pixel, pixel / float(side), u, peaks, drops).rgb;
+        }
+    }
+    return float4(clamp(sum / float(side * side), 0.0, 1.0), disk);
 }
 """

@@ -35,6 +35,7 @@ struct MenuPopupView: View {
         .padding(12)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
+        .background(NuviSurface.glassDim, in: RoundedRectangle(cornerRadius: NuviSurface.cornerRadius, style: .continuous))
         .onGeometryChange(for: CGSize.self, of: \.size) { _ in onSizeChange() }
     }
 }

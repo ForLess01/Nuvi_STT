@@ -2,8 +2,12 @@ import SwiftUI
 
 /// Shared shapes of Nuvi's floating surfaces.
 enum NuviSurface {
-    static let cornerRadius: CGFloat = 16
+    /// Concentric with the rows, which sit 12 pt inside.
+    static let cornerRadius: CGFloat = 20
     static let rowRadius: CGFloat = 8
+    /// Lies between the system glass and the content. Dark glass alone turns light gray
+    /// over a white page, where white text drops to 2:1; dimmed it keeps at least 5.9:1.
+    static let glassDim = NuviPalette.charcoal.opacity(0.5)
 }
 
 /// A square badge holding a letter or a symbol at the start of a row.
