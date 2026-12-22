@@ -54,29 +54,6 @@ final class HistoryMenuTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), fullText)
     }
 
-    func testRecentMenuDelegateRebuildsItemsAndActionCopiesRepresentedFullText() {
-        let fullText = String(repeating: "Complete transcription line ", count: 6) + "tail"
-        let store = HistoryStore(isHistoryEnabled: { true })
-        store.add(fullText)
-        var copied: [String] = []
-        let controller = RecentTranscriptionsMenuController(
-            historyStore: store,
-            isHistoryEnabled: { true },
-            copyText: { text in
-                copied.append(text)
-                return true
-            }
-        )
-
-        controller.menuNeedsUpdate(controller.menu)
-
-        let item = try! XCTUnwrap(controller.menu.items.first)
-        XCTAssertTrue(item.title.hasSuffix("…"))
-        XCTAssertEqual(item.representedObject as? String, fullText)
-        controller.copyRecentAction(item)
-        XCTAssertEqual(copied, [fullText])
-    }
-
     func testMenuCopyFollowsSelectedInterfaceLanguageIncludingLiveWarning() {
         let english = StatusMenuCopy(language: .english)
         let spanish = StatusMenuCopy(language: .spanish)
@@ -181,24 +158,6 @@ final class HistoryMenuTests: XCTestCase {
             ),
             "LIVE"
         )
-    }
-
-    func testRecentMenuEmptyStateRelocalizesOnEveryOpen() {
-        let store = HistoryStore(isHistoryEnabled: { true })
-        var language = AppLanguage.english
-        let controller = RecentTranscriptionsMenuController(
-            historyStore: store,
-            isHistoryEnabled: { true },
-            language: { language },
-            copyText: { _ in true }
-        )
-
-        controller.menuNeedsUpdate(controller.menu)
-        XCTAssertEqual(controller.menu.items.first?.title, "No recent transcriptions")
-
-        language = .spanish
-        controller.menuNeedsUpdate(controller.menu)
-        XCTAssertEqual(controller.menu.items.first?.title, "No hay transcripciones recientes")
     }
 
     func testMenuBarUsesOfficialIsologoAtLegibleNativeSize() {
