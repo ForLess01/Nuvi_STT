@@ -7,7 +7,26 @@ struct StatusMenuCopy: Equatable {
         language == .spanish ? es : en
     }
 
-    var toggle: String { text("Start / Stop Dictation", "Iniciar / detener dictado") }
+    var page: String { text("Page", "Página") }
+    func pageLabel(_ page: MenuPopupModel.Page) -> String {
+        switch page {
+        case .dictation: return dictation
+        case .settings: return text("Settings", "Ajustes")
+        }
+    }
+    func toggleLabel(for state: DictationState) -> String {
+        switch state {
+        case .preparing, .listening: return text("Stop Dictation", "Detener dictado")
+        case .transcribing: return text("Transcribing…", "Transcribiendo…")
+        case .idle, .inserted, .copied, .notice, .error: return text("Start Dictation", "Iniciar dictado")
+        }
+    }
+    var lowerAudio: String { text("Lower other audio while dictating", "Bajar el resto del audio al dictar") }
+    var showStatus: String { text("Show status in the menu bar", "Mostrar estado en la barra de menú") }
+    var showPill: String { text("Show the pill", "Mostrar la píldora") }
+    var pillPosition: String { text("Pill position", "Posición de la píldora") }
+    var copyTranscription: String { text("Copy transcription", "Copiar transcripción") }
+    var copied: String { text("Copied", "Copiado") }
     var dictation: String { text("Dictation", "Dictado") }
     var mode: String { text("Mode", "Modo") }
     var recentTranscriptions: String { text("Recent Transcriptions", "Transcripciones recientes") }
@@ -175,6 +194,7 @@ enum LiveModeConfirmation {
 
 enum RecentTranscriptionsMenuModel: Equatable {
     struct Item: Equatable {
+        let id: UUID
         let title: String
         let fullText: String
     }
@@ -190,7 +210,7 @@ enum RecentTranscriptionsMenuModel: Equatable {
     ) -> RecentTranscriptionsMenuModel {
         guard isHistoryEnabled else { return .disabled }
         let items = entries.prefix(max(0, limit)).map { entry in
-            Item(title: previewTitle(for: entry.text), fullText: entry.text)
+            Item(id: entry.id, title: previewTitle(for: entry.text), fullText: entry.text)
         }
         return items.isEmpty ? .empty : .entries(items)
     }
@@ -202,86 +222,15 @@ enum RecentTranscriptionsMenuModel: Equatable {
     }
 }
 
-/// Owns the actual AppKit submenu and its copy action. Keeping this separate
-/// from the status item makes delegate rebuilding and represented-object
-/// behavior testable without creating a system status item.
+/// The menu-bar presence: the isologo, its optional status text and the popup.
 @MainActor
-final class RecentTranscriptionsMenuController: NSObject, NSMenuDelegate {
-    let menu: NSMenu
-    private let historyStore: HistoryStore
-    private let isHistoryEnabled: () -> Bool
-    private let copyText: (String) -> Bool
-    private let language: () -> AppLanguage
+final class StatusItemController: NSObject {
+    /// Time for the keyboard focus to return to the target app once the popup
+    /// closes. LIVE captures the focused field as soon as dictation starts.
+    private static let focusReturnDelay: Duration = .milliseconds(80)
 
-    init(
-        menu: NSMenu = NSMenu(),
-        historyStore: HistoryStore,
-        isHistoryEnabled: @escaping () -> Bool,
-        language: @escaping () -> AppLanguage = { LocalizationStore.shared.language },
-        copyText: @escaping (String) -> Bool
-    ) {
-        self.menu = menu
-        self.historyStore = historyStore
-        self.isHistoryEnabled = isHistoryEnabled
-        self.language = language
-        self.copyText = copyText
-        super.init()
-        menu.delegate = self
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === self.menu else { return }
-        rebuild()
-    }
-
-    private func rebuild() {
-        menu.removeAllItems()
-        let model = RecentTranscriptionsMenuModel.make(
-            entries: historyStore.entries,
-            isHistoryEnabled: isHistoryEnabled()
-        )
-        let copy = StatusMenuCopy(language: language())
-        switch model {
-        case .disabled:
-            addDisabledItem(title: copy.historyDisabled)
-        case .empty:
-            addDisabledItem(title: copy.noRecentTranscriptions)
-        case .entries(let entries):
-            for entry in entries {
-                let item = NSMenuItem(
-                    title: entry.title,
-                    action: #selector(copyRecentAction(_:)),
-                    keyEquivalent: ""
-                )
-                item.target = self
-                item.representedObject = entry.fullText
-                menu.addItem(item)
-            }
-        }
-    }
-
-    private func addDisabledItem(title: String) {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        menu.addItem(item)
-    }
-
-    @objc func copyRecentAction(_ sender: NSMenuItem) {
-        guard let text = sender.representedObject as? String else { return }
-        _ = copyText(text)
-    }
-}
-
-/// The menu-bar presence: toggle, modes submenu, settings, quit. The modes
-/// submenu is rebuilt each time it opens so it always reflects ModesStore.
-@MainActor
-final class StatusItemController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
-    private let menu = NSMenu()
-    private let deliveryMenu = NSMenu()
-    private let modesMenu = NSMenu()
-    private let translationMenu = NSMenu()
-    private let recentController: RecentTranscriptionsMenuController
+    private let popup: MenuPopupController
     private var dictationState: DictationState = .idle
     private var isLiveSession = false
 
@@ -289,25 +238,23 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     var onOpenSettings: (() -> Void)?
     var onQuit: (() -> Void)?
 
-    override convenience init() {
-        self.init(
-            historyStore: .shared,
-            isHistoryEnabled: { SettingsStore.shared.saveHistory }
+    override init() {
+        let model = MenuPopupModel(
+            history: .shared,
+            modes: .shared,
+            shortcuts: .shared,
+            copyText: { StatusItemController.copyRecentTranscription($0, to: .general) }
         )
-    }
-
-    init(historyStore: HistoryStore, isHistoryEnabled: @escaping () -> Bool) {
-        recentController = RecentTranscriptionsMenuController(
-            historyStore: historyStore,
-            isHistoryEnabled: isHistoryEnabled,
-            copyText: { text in
-                StatusItemController.copyRecentTranscription(text, to: .general)
-            }
-        )
+        popup = MenuPopupController(model: model)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
+        model.onToggleDictation = { [weak self] in self?.toggleDictation() }
+        model.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        model.onQuit = { [weak self] in self?.onQuit?() }
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePopup(_:))
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         configureButton()
-        configureMenu()
     }
 
     private func configureButton() {
@@ -329,7 +276,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func update(state: DictationState, isLiveSession: Bool) {
+        let begins = MenuPopupModel.isSessionActive(state) && !MenuPopupModel.isSessionActive(dictationState)
         dictationState = state
+        popup.model.update(state: state)
+        if begins { popup.sessionDidBegin() }
         self.isLiveSession = isLiveSession
         configureButton()
     }
@@ -344,170 +294,22 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         return NSFont(descriptor: descriptor, size: base.pointSize) ?? base
     }
 
-    private func configureMenu() {
-        menu.delegate = self
-        rebuildRootMenu()
-        statusItem.menu = menu
-    }
-
-    private func rebuildRootMenu() {
-        menu.removeAllItems()
-        let copy = StatusMenuCopy(language: LocalizationStore.shared.language)
-        let toggle = NSMenuItem(title: copy.toggle,
-                                action: #selector(toggleAction), keyEquivalent: "")
-        toggle.target = self
-        menu.addItem(toggle)
-
-        menu.addItem(.separator())
-
-        let deliveryItem = NSMenuItem(title: copy.dictation, action: nil, keyEquivalent: "")
-        deliveryMenu.delegate = self
-        deliveryItem.submenu = deliveryMenu
-        menu.addItem(deliveryItem)
-
-        let modesItem = NSMenuItem(title: copy.mode, action: nil, keyEquivalent: "")
-        modesMenu.delegate = self
-        modesItem.submenu = modesMenu
-        menu.addItem(modesItem)
-
-        let recentItem = NSMenuItem(title: copy.recentTranscriptions, action: nil, keyEquivalent: "")
-        recentItem.submenu = recentController.menu
-        menu.addItem(recentItem)
-
-        let translationItem = NSMenuItem(title: copy.translation, action: nil, keyEquivalent: "")
-        translationMenu.delegate = self
-        translationItem.submenu = translationMenu
-        menu.addItem(translationItem)
-
-        menu.addItem(.separator())
-
-        let settings = NSMenuItem(title: copy.settings,
-                                  action: #selector(settingsAction), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-
-        menu.addItem(.separator())
-
-        let quit = NSMenuItem(title: copy.quit,
-                              action: #selector(quitAction), keyEquivalent: "q")
-        quit.target = self
-        menu.addItem(quit)
-
-    }
-
-    // Rebuild dynamic submenus on open so checkmarks always reflect persisted
-    // settings, including changes made by another Nuvi surface.
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        configureButton()
-        if menu === self.menu {
-            rebuildRootMenu()
-            return
-        }
-        if menu === deliveryMenu {
-            rebuildDeliveryMenu()
-            return
-        }
-        if menu === translationMenu {
-            rebuildTranslationMenu()
-            return
-        }
-        guard menu === modesMenu else { return }
-        menu.removeAllItems()
-        let store = ModesStore.shared
-        for mode in store.modes {
-            let item = NSMenuItem(title: mode.name,
-                                  action: #selector(selectMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = mode.id.uuidString
-            item.state = (mode.id == store.activeModeID) ? .on : .off
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let copy = StatusMenuCopy(language: LocalizationStore.shared.language)
-        let hint = NSMenuItem(title: copy.cycleHint(ShortcutsStore.shared.cycleMode.displayString),
-                              action: nil,
-                              keyEquivalent: "")
-        hint.isEnabled = false
-        menu.addItem(hint)
-    }
-
-    private func rebuildDeliveryMenu() {
-        deliveryMenu.removeAllItems()
-        let selected = SettingsStore.shared.dictationDeliveryMode
-        let engine = SettingsStore.shared.enginePreference
-        let modelID = SettingsStore.shared.selectedModelID
-        let copy = StatusMenuCopy(language: LocalizationStore.shared.language)
-        for mode in DictationDeliveryMode.allCases {
-            let item = NSMenuItem(
-                title: copy.deliveryLabel(mode),
-                action: #selector(selectDeliveryMode(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = mode.rawValue
-            item.state = mode == selected ? .on : .off
-            deliveryMenu.addItem(item)
-        }
-
-        let detail = NSMenuItem(
-            title: copy.liveDetail(for: engine, modelID: modelID),
-            action: nil,
-            keyEquivalent: ""
-        )
-        detail.isEnabled = false
-        deliveryMenu.addItem(.separator())
-        deliveryMenu.addItem(detail)
-    }
-
-    private func rebuildTranslationMenu() {
-        translationMenu.removeAllItems()
-        let selected = SettingsStore.shared.translationTarget
-        let copy = StatusMenuCopy(language: LocalizationStore.shared.language)
-        for target in TranslationTarget.allCases {
-            let item = NSMenuItem(
-                title: copy.translationLabel(target),
-                action: #selector(selectTranslationTarget(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = target.rawValue
-            item.state = target == selected ? .on : .off
-            translationMenu.addItem(item)
-        }
-        let detail = NSMenuItem(title: copy.translationDetail, action: nil, keyEquivalent: "")
-        detail.isEnabled = false
-        translationMenu.addItem(.separator())
-        translationMenu.addItem(detail)
-    }
-
     @discardableResult
     static func copyRecentTranscription(_ text: String, to pasteboard: NSPasteboard) -> Bool {
         pasteboard.clearContents()
         return pasteboard.setString(text, forType: .string)
     }
 
-    @objc private func selectMode(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let id = UUID(uuidString: raw) else { return }
-        ModesStore.shared.activeModeID = id
-    }
+    @objc private func togglePopup(_ sender: NSStatusBarButton) { popup.toggle(from: sender) }
 
-    @objc private func selectTranslationTarget(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let target = TranslationTarget(rawValue: raw) else { return }
-        SettingsStore.shared.translationTarget = target
-    }
-
-    @objc private func selectDeliveryMode(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let mode = DictationDeliveryMode(rawValue: raw) else { return }
-        if mode == .live, !LiveModeConfirmation.requestIfNeeded() {
+    private func toggleDictation() {
+        guard !popup.model.isSessionActive else {
+            onToggle?()
             return
         }
-        SettingsStore.shared.dictationDeliveryMode = mode
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.focusReturnDelay)
+            self?.onToggle?()
+        }
     }
-
-    @objc private func toggleAction() { onToggle?() }
-    @objc private func settingsAction() { onOpenSettings?() }
-    @objc private func quitAction() { onQuit?() }
 }
