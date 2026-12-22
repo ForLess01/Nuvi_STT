@@ -81,6 +81,26 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertTrue(NuviError.micInUse.display.contains("NUVI-A02"))
     }
 
+    /// Denied permission and nothing playing both arrive as pure silence.
+    func testSilentMacAudioExplainsWhatToCheck() async throws {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine()
+        engine.events = [.final("")]
+        let controller = DictationController(audio: audio,
+                                            engine: engine,
+                                            history: HistoryStore(),
+                                            vocabulary: VocabularyStore(),
+                                            modes: ModesStore(),
+                                            textInjector: FakeTextInjector(),
+                                            audioSource: { .systemAudio })
+
+        controller.start()
+        XCTAssertEqual(controller.audioSource, .systemAudio)
+        await waitUntil { controller.state == .notice(NuviError.macAudioSilent.display) }
+        XCTAssertEqual(controller.state, .notice(NuviError.macAudioSilent.display))
+        XCTAssertTrue(NuviError.macAudioSilent.display.contains("NUVI-A07"))
+    }
+
     func testEmptyTranscriptShowsCodedNoticeInsteadOfSilence() async throws {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()

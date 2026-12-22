@@ -18,7 +18,7 @@ struct PillView: View {
         .padding(.vertical, 10)
         .background(NuviSurface.glassDim, in: .capsule)
         .glassEffect(.regular, in: .capsule)
-        .background { PillMist(energy: mistEnergy) }
+        .background { PillMist(sound: mistSound) }
         .fixedSize()
         // Always dark, also on a light desktop.
         .environment(\.colorScheme, .dark)
@@ -83,9 +83,8 @@ struct PillView: View {
     }
 
     /// The mist breathes with the voice.
-    private var mistEnergy: Double {
-        guard controller.state == .listening, !reduceMotion else { return 0 }
-        return Double(min(1, max(0, controller.level)))
+    private var mistSound: AudioSpectrum {
+        controller.state == .listening && !reduceMotion ? controller.spectrum : .zero
     }
 
     /// Waiting states read quieter than the transcript and the outcome.
@@ -112,7 +111,9 @@ struct PillView: View {
     }
 
     private var stateLabel: String {
-        PillDisplayText.stateLabel(for: controller.state, language: localization.language)
+        PillDisplayText.stateLabel(
+            for: controller.state, source: controller.audioSource, language: localization.language
+        )
     }
 }
 
@@ -120,7 +121,10 @@ struct PillView: View {
 /// it is as soft at the ends as in the middle, and leaves the inside empty: the
 /// glass must refract the desktop, not the haze. The panel keeps 34 pt free for it.
 private struct PillMist: View {
-    let energy: Double
+    let sound: AudioSpectrum
+    /// Heard like the ferrofluid hears it, so the glow never gets stuck at the top.
+    @State private var ear = FerrofluidEar()
+    @State private var energy = 0.0
 
     var body: some View {
         ZStack {
@@ -143,17 +147,24 @@ private struct PillMist: View {
         }
         .compositingGroup()
         .animation(.easeOut(duration: 0.18), value: energy)
+        .onChange(of: sound) { _, sound in
+            energy = Double(ear.hear(sound, sensitivity: 1, dt: 1.0 / 60).level)
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
 enum PillDisplayText {
-    static func stateLabel(for state: DictationState, language: AppLanguage) -> String {
+    static func stateLabel(
+        for state: DictationState, source: AudioSource = .microphone, language: AppLanguage
+    ) -> String {
         let spanish = language == .spanish
         switch state {
         case .idle: return "Nuvi"
         case .preparing: return spanish ? "Preparando…" : "Preparing…"
+        case .listening where source == .systemAudio:
+            return spanish ? "Escuchando la Mac…" : "Listening to the Mac…"
         case .listening: return spanish ? "Escuchando…" : "Listening…"
         case .transcribing: return spanish ? "Transcribiendo…" : "Transcribing…"
         case .inserted: return spanish ? "Insertado" : "Inserted"

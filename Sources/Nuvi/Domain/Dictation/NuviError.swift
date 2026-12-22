@@ -32,6 +32,11 @@ public extension NuviError {
         NuviError("NUVI-A06", reason)
     }
 
+    /// macOS does not say whether the permission is missing or nothing is playing.
+    static var macAudioSilent: NuviError {
+        NuviError("NUVI-A07", tr("Mac audio is silent: check its permission", "Audio de la Mac en silencio: revisa el permiso"))
+    }
+
     // MARK: Transcription (T)
     static func unsupportedLocale(_ id: String) -> NuviError { NuviError("NUVI-T01", "Language not supported: \(id)") }
     static func engineUnavailable(_ reason: String) -> NuviError { NuviError("NUVI-T02", reason) }

@@ -11,6 +11,8 @@ public final class FerrofluidMicProbe: ObservableObject {
     @Published public private(set) var spectrum: AudioSpectrum = .zero
     @Published public private(set) var active = false
     @Published public private(set) var denied = false
+    /// Whether any sound has arrived since the test started.
+    @Published public private(set) var heard = false
 
     private let capture: AudioCapturing
     private let control: SerialAudioCaptureControl
@@ -45,6 +47,7 @@ public final class FerrofluidMicProbe: ObservableObject {
                 return
             }
             denied = false
+            heard = false
             do {
                 let stream = try await control.start(
                     id: id,
@@ -60,6 +63,7 @@ public final class FerrofluidMicProbe: ObservableObject {
                             guard let self, self.sessionID == id else { return }
                             self.spectrum = spectrum
                             self.level = spectrum.level
+                            if spectrum.level > 0, !self.heard { self.heard = true }
                         }
                     }
                 )

@@ -695,6 +695,14 @@ private struct AppearancePanel: View {
             }
             .buttonStyle(.bordered)
 
+            if mic.active, !mic.heard, SettingsStore.shared.audioSource == .systemAudio {
+                Text(tr("Play something on this Mac. If it stays still,\ncheck Nuvi's system audio permission.",
+                        "Reproduce algo en esta Mac. Si no se mueve,\nrevisa el permiso de audio del sistema."))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
             if mic.denied {
                 Text(tr("Microphone access denied.\nEnable it in System Settings.",
                         "Acceso al micrófono denegado.\nActívalo en Ajustes del Sistema."))
@@ -980,6 +988,7 @@ private struct AccessibilityStatus: View {
 private struct SoundPanel: View {
     @State private var enabled = SettingsStore.shared.soundEffects
     @State private var duckAudio = SettingsStore.shared.duckAudioDuringDictation
+    @State private var audioSource = SettingsStore.shared.audioSource
     @ObservedObject private var loc = LocalizationStore.shared
 
     var body: some View {
@@ -1008,6 +1017,9 @@ private struct SoundPanel: View {
                             SettingsStore.shared.duckAudioDuringDictation = new
                         }
                 }
+                // Nuvi never turns down the audio it is transcribing.
+                .disabled(audioSource == .systemAudio)
+                .opacity(audioSource == .systemAudio ? 0.4 : 1)
             }
 
             SectionHeader(text: tr("Sound Mapping", "Asignación de sonidos"))
@@ -1020,6 +1032,7 @@ private struct SoundPanel: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .nuviOutputPreferencesDidChange)) { _ in
             duckAudio = SettingsStore.shared.duckAudioDuringDictation
+            audioSource = SettingsStore.shared.audioSource
         }
     }
 }

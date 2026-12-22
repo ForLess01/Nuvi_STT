@@ -76,4 +76,14 @@ final class PillViewTests: XCTestCase {
         XCTAssertEqual(PillDisplayText.stateLabel(for: .inserted, language: .spanish), "Insertado")
         XCTAssertEqual(PillDisplayText.stateLabel(for: .copied, language: .spanish), "Copiado")
     }
+
+    /// Otherwise someone could speak to a pill that is not using the microphone.
+    func testListeningToTheMacSaysSo() {
+        func label(_ state: DictationState, _ language: AppLanguage) -> String {
+            PillDisplayText.stateLabel(for: state, source: .systemAudio, language: language)
+        }
+        XCTAssertEqual(label(.listening, .english), "Listening to the Mac…")
+        XCTAssertEqual(label(.listening, .spanish), "Escuchando la Mac…")
+        XCTAssertEqual(label(.transcribing, .english), "Transcribing…")
+    }
 }
