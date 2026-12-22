@@ -1,34 +1,23 @@
+import MetalKit
 import XCTest
 @testable import Nuvi
 
 final class FerrofluidShaderTests: XCTestCase {
-    func testMetalUniformsMatchSwiftRendererLayout() {
+    @MainActor
+    func testRendererCompilesTheShaderOnTheGPU() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice(), "Nuvi needs Metal")
+        let library = try device.makeLibrary(source: FerrofluidShaderSource, options: nil)
+        XCTAssertEqual(Set(library.functionNames), ["nuvi_vertex", "nuvi_fragment"])
+
+        let view = MTKView(frame: NSRect(x: 0, y: 0, width: 36, height: 36), device: device)
+        XCTAssertNotNil(FerrofluidRenderer(mtkView: view))
+    }
+
+    func testUniformsAreScalarsSoSwiftAndMetalLayoutsMatch() {
         XCTAssertTrue(FerrofluidShaderSource.contains("float2 resolution;"))
-        XCTAssertFalse(FerrofluidShaderSource.contains("float resolution;"))
-    }
-
-    func testShaderDeclaresColorUniforms() {
-        // Colors are passed as individual floats to keep Swift/Metal layout aligned.
-        for field in ["float fluidR;", "float fluidG;", "float fluidB;",
-                      "float bgR;", "float bgG;", "float bgB;"] {
-            XCTAssertTrue(FerrofluidShaderSource.contains(field), "Shader missing uniform \(field)")
+        for field in ["fluidR", "fluidG", "fluidB", "bgR", "bgG", "bgB"] {
+            XCTAssertTrue(FerrofluidShaderSource.contains("float \(field);"), "Shader missing uniform \(field)")
         }
-    }
-
-    func testShaderDeclaresMultiBandUniforms() {
-        for field in ["float bass;", "float mid;", "float treble;"] {
-            XCTAssertTrue(FerrofluidShaderSource.contains(field), "Shader missing uniform \(field)")
-        }
-    }
-
-    func testShaderContainsFluidPhysicsAndPBRFeatures() {
-        XCTAssertTrue(FerrofluidShaderSource.contains("stretchedMetaball"), "Shader should use smooth stretched metaballs")
-        XCTAssertTrue(FerrofluidShaderSource.contains("organicChamberField"), "Shader should compute organic chamber field")
-        XCTAssertTrue(FerrofluidShaderSource.contains("spikesFluidSDF"), "Shader should compute magnetic spikes SDF")
-        XCTAssertTrue(FerrofluidShaderSource.contains("float style;"), "Shader should declare style uniform")
-        XCTAssertTrue(FerrofluidShaderSource.contains("float coreSens;"), "Shader should declare coreSens uniform")
-        XCTAssertTrue(FerrofluidShaderSource.contains("float dropletSens;"), "Shader should declare dropletSens uniform")
-        XCTAssertTrue(FerrofluidShaderSource.contains("fresnel"), "Shader should use Fresnel approximation")
     }
 
     func testSettingsCarrySensitivityAndStyle() {

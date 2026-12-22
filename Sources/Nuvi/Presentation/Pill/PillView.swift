@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The SuperWhisper-style pill: a dark glass capsule with the circular ferrofluid
-/// visualizer on the left and the live transcript (or state) on the right.
+/// The pill: a capsule of dark system glass in a soft mist, with the ferrofluid on
+/// the left and one line of live transcript (or state) on the right.
 struct PillView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var ferrofluid: FerrofluidSettingsStore = .shared
@@ -13,45 +13,51 @@ struct PillView: View {
             ferrofluidCircle
             label
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 10)
+        .padding(.trailing, 18)
         .padding(.vertical, 10)
-        .background(background)
-        .shadow(color: isError ? NuviPalette.lavender.opacity(0.32) : .clear, radius: isError ? 16 : 0, y: 0)
+        .glassEffect(.regular.tint(NuviPalette.charcoal.opacity(0.62)), in: .capsule)
+        .background { PillMist(energy: mistEnergy) }
         .fixedSize()
+        // Always dark, also on a light desktop.
+        .environment(\.colorScheme, .dark)
     }
 
     private var ferrofluidCircle: some View {
         ZStack {
-            // Pure white circle chamber — no black borders, no dark outer rim
-            Circle()
-                .fill(NuviPalette.softWhite)
-                .shadow(color: NuviPalette.charcoal.opacity(0.18), radius: 4, y: 1.5)
+            Circle().fill(NuviPalette.softWhite)
 
             // Spectrum Ferrofluid visualizer (active state)
             FerrofluidView(
                 level: controller.level,
                 spectrum: controller.spectrum,
                 settings: ferrofluid.settings,
-                paused: isCompleted || controller.state == .preparing
+                paused: isCompleted || isError || controller.state == .preparing
             )
             .clipShape(Circle())
-            .opacity(isCompleted ? 0 : 0.98)
+            .opacity(isCompleted || isError ? 0 : 1)
 
             // Completion state: clean solid checkmark inside the exact same centered white circle
             CompletionCheckmark(isActive: isCompleted)
-                .padding(10)
+                .padding(8)
                 .opacity(isCompleted ? 1 : 0)
+
+            Image(systemName: "exclamationmark")
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundStyle(NuviPalette.charcoal)
+                .opacity(isError ? 1 : 0)
         }
-        .frame(width: 42, height: 42)
+        .frame(width: 36, height: 36)
         .animation(completionTransition, value: isCompleted)
     }
 
     private var label: some View {
         Text(displayText)
-            .font(.system(size: 13, weight: .medium, design: .rounded))
-            .foregroundStyle(labelColor)
-            .lineLimit(2)
-            .frame(maxWidth: 320, alignment: .leading)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(NuviPalette.softWhite.opacity(isWaiting ? 0.62 : 0.96))
+            .lineLimit(1)
+            .truncationMode(truncation)
+            .frame(maxWidth: 300, alignment: .leading)
             .contentTransition(.opacity)
             .animation(completionTransition, value: isCompleted)
     }
@@ -65,80 +71,29 @@ struct PillView: View {
         )
     }
 
-    @ViewBuilder
-    private var background: some View {
-        ZStack {
-            // Layer 1: Wide ethereal mist plume / brush wash (diffused horizontal falloff)
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: isError
-                            ? [NuviPalette.lavender.opacity(0.35), NuviPalette.charcoal.opacity(0.55), NuviPalette.charcoal.opacity(0.20)]
-                            : [NuviPalette.charcoal.opacity(0.72), NuviPalette.charcoal.opacity(0.58), NuviPalette.charcoal.opacity(0.22)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .padding(.horizontal, -14)
-                .padding(.vertical, -6)
-                .blur(radius: 12)
-
-            // Layer 2: Frosted glass material with feathered contour (zero hard edges)
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .opacity(0.85)
-                .padding(.horizontal, -4)
-                .padding(.vertical, -2)
-                .blur(radius: 3)
-
-            // Layer 3: Main body mist (dark smoky core for solid contrast of text & spectrum)
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: backgroundGradientColors,
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .padding(.horizontal, -2)
-                .padding(.vertical, -1)
-                .blur(radius: 4)
-
-            // Layer 4: Soft horizontal vapor sheen (subtle organic mist gleam, no stroke)
-            Capsule()
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            NuviPalette.softWhite.opacity(0.12),
-                            NuviPalette.softWhite.opacity(0.03),
-                            Color.clear
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .padding(2)
-                .blur(radius: 3)
-                .blendMode(.screen)
+    /// Dictation keeps its latest words visible, and messages keep the error code
+    /// they end with.
+    private var truncation: Text.TruncationMode {
+        switch controller.state {
+        case .listening, .transcribing: return .head
+        case .notice, .error: return .middle
+        case .idle, .preparing, .inserted, .copied: return .tail
         }
-        .compositingGroup()
     }
 
-    private var backgroundGradientColors: [Color] {
-        if isError {
-            return [NuviPalette.lavender.opacity(0.48), NuviPalette.charcoal.opacity(0.82), NuviPalette.charcoal.opacity(0.70)]
-        }
-        return [NuviPalette.charcoal.opacity(0.88), NuviPalette.charcoal.opacity(0.80), NuviPalette.charcoal.opacity(0.68)]
+    /// The mist breathes with the voice.
+    private var mistEnergy: Double {
+        guard controller.state == .listening, !reduceMotion else { return 0 }
+        return Double(min(1, max(0, controller.level)))
     }
 
-    private var labelColor: Color {
-        if isCompleted { return NuviPalette.lavender }
-        if controller.state == .preparing || controller.isLiveSession {
-            return NuviPalette.softWhite.opacity(0.92)
+    /// Waiting states read quieter than the transcript and the outcome.
+    private var isWaiting: Bool {
+        switch controller.state {
+        case .listening, .transcribing: return !controller.isLiveSession && controller.transcript.isEmpty
+        case .idle, .preparing: return true
+        case .inserted, .copied, .notice, .error: return false
         }
-        return isError
-            ? NuviPalette.softWhite.opacity(0.96)
-            : NuviPalette.softWhite.opacity(controller.transcript.isEmpty ? 0.55 : 0.92)
     }
 
     private var isCompleted: Bool {
@@ -157,6 +112,35 @@ struct PillView: View {
 
     private var stateLabel: String {
         PillDisplayText.stateLabel(for: controller.state, language: localization.language)
+    }
+}
+
+/// A dark haze that melts the glass into the desktop. It follows the capsule, so
+/// it is as soft at the ends as in the middle. The panel keeps 34 pt free for it.
+private struct PillMist: View {
+    let energy: Double
+
+    var body: some View {
+        ZStack {
+            Capsule()
+                .fill(NuviPalette.charcoal.opacity(0.34))
+                .padding(-5)
+                .blur(radius: 13)
+                .offset(y: 3)
+            Capsule()
+                .fill(NuviPalette.charcoal.opacity(0.30))
+                .padding(.horizontal, 2)
+                .blur(radius: 6)
+                .offset(y: 2)
+            Capsule()
+                .fill(NuviPalette.lavender)
+                .padding(-2)
+                .blur(radius: 12)
+                .opacity(0.05 + 0.24 * energy)
+        }
+        .animation(.easeOut(duration: 0.18), value: energy)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

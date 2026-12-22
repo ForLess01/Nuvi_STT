@@ -12,29 +12,21 @@ final class PillWindowController {
 
     private enum Layout {
         static let screenInset: CGFloat = 22
-        static let nebulaPadding: CGFloat = 34
-        static let nebulaHorizontalBleed: CGFloat = 34
-        static let nebulaVerticalBleed: CGFloat = 22
+        static let shadowPadding: CGFloat = 34
     }
 
     private enum Motion {
+        // Fast at the start and soft at the end. Leaving is faster than entering.
         static let showDuration: CFTimeInterval = 0.26
-        static let hideDuration: CFTimeInterval = 0.22
-        // Entrance starts narrowed at the left and grows right; exit shrinks back
-        // toward the left. Subtle so it reads as a soft reveal, not a pop.
-        static let startScale: CGFloat = 0.85
-        static let exitScale: CGFloat = 0.93
-        static let nebulaVisible: Float = 0.82
-        // Smooth deceleration in, gentle in-out on the way out — no abrupt cuts.
-        static let entrance = CAMediaTimingFunction(name: .easeOut)
-        static let exit = CAMediaTimingFunction(name: .easeInEaseOut)
+        static let hideDuration: CFTimeInterval = 0.14
+        static let hiddenScale: CGFloat = 0.96
+        static let curve = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
     }
 
     internal let dropZoneOverlay: PillDropZoneOverlay
     internal let pillPanel: PillPanel
     private var panel: NSPanel { pillPanel }
     private let container = NSView()
-    private let nebulaView = NebulaGlowView()
     private let hosting: NSHostingView<PillView>
     private let screenProvider: () -> ScreenGeometry?
     private let layoutScheduler = PillLayoutScheduler()
@@ -62,6 +54,7 @@ final class PillWindowController {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = false
@@ -75,7 +68,7 @@ final class PillWindowController {
                 contentSize: safeContentSize,
                 screen: screen,
                 threshold: 60.0,
-                padding: Layout.nebulaPadding,
+                padding: Layout.shadowPadding,
                 screenInset: Layout.screenInset
             )
             self.dropZoneOverlay.show(on: screen, contentSize: safeContentSize, activePreset: nearest)
@@ -90,7 +83,7 @@ final class PillWindowController {
                 contentSize: safeContentSize,
                 screen: screen,
                 threshold: 60.0,
-                padding: Layout.nebulaPadding,
+                padding: Layout.shadowPadding,
                 screenInset: Layout.screenInset
             )
             if let nearest {
@@ -99,10 +92,10 @@ final class PillWindowController {
                     for: nearest,
                     contentSize: safeContentSize,
                     screen: screen,
-                    padding: Layout.nebulaPadding,
+                    padding: Layout.shadowPadding,
                     screenInset: Layout.screenInset
                 )
-                let padding = Layout.nebulaPadding
+                let padding = Layout.shadowPadding
                 let rawCenter = NSPoint(
                     x: rawOrigin.x + padding + safeContentSize.width / 2.0,
                     y: rawOrigin.y + padding + safeContentSize.height / 2.0
@@ -141,7 +134,7 @@ final class PillWindowController {
                 contentSize: safeContentSize,
                 screen: screen,
                 threshold: 60.0,
-                padding: Layout.nebulaPadding,
+                padding: Layout.shadowPadding,
                 screenInset: Layout.screenInset
             )
 
@@ -152,7 +145,7 @@ final class PillWindowController {
                     for: nearest,
                     contentSize: safeContentSize,
                     screen: screen,
-                    padding: Layout.nebulaPadding,
+                    padding: Layout.shadowPadding,
                     screenInset: Layout.screenInset
                 )
                 self.panel.setFrameOrigin(presetOrigin)
@@ -163,8 +156,8 @@ final class PillWindowController {
                 let minContentY = visible.minY + Layout.screenInset
                 let maxContentY = max(minContentY, visible.maxY - Layout.screenInset - safeContentSize.height)
 
-                let contentX = finalOrigin.x + Layout.nebulaPadding
-                let contentY = finalOrigin.y + Layout.nebulaPadding
+                let contentX = finalOrigin.x + Layout.shadowPadding
+                let contentY = finalOrigin.y + Layout.shadowPadding
 
                 let xRatio: Double = maxContentX > minContentX
                     ? Double((contentX - minContentX) / (maxContentX - minContentX))
@@ -182,7 +175,7 @@ final class PillWindowController {
                     for: customPosition,
                     contentSize: safeContentSize,
                     screen: screen,
-                    padding: Layout.nebulaPadding,
+                    padding: Layout.shadowPadding,
                     screenInset: Layout.screenInset
                 )
                 self.panel.setFrameOrigin(customOrigin)
@@ -196,16 +189,9 @@ final class PillWindowController {
         container.layer?.opacity = 0   // starts hidden; show() fades it in
         container.autoresizingMask = [.width, .height]
 
-        nebulaView.wantsLayer = true
-        nebulaView.layer?.masksToBounds = false
-        // The glow is a steady part of the pill; the container's opacity fade
-        // handles show/hide for the whole stack at once.
-        nebulaView.layer?.opacity = Motion.nebulaVisible
-
         hosting.wantsLayer = true
         hosting.layer?.masksToBounds = false
 
-        container.addSubview(nebulaView)
         container.addSubview(hosting)
         panel.contentView = container
 
@@ -237,7 +223,7 @@ final class PillWindowController {
         // Continue from whatever is on screen right now (e.g. mid hide-out), so
         // rapid push-to-talk reversals are seamless instead of snapping.
         let fromOpacity = layer.presentation()?.opacity ?? layer.opacity
-        let fromTransform = layer.presentation()?.transform ?? positionAnchoredTransform(Motion.startScale)
+        let fromTransform = layer.presentation()?.transform ?? positionAnchoredTransform(hiddenScale)
 
         layer.removeAllAnimations()
         layer.opacity = 1
@@ -246,7 +232,7 @@ final class PillWindowController {
         animate(layer, key: "show",
                 fromOpacity: fromOpacity, toOpacity: 1,
                 fromTransform: fromTransform, toTransform: CATransform3DIdentity,
-                duration: Motion.showDuration, timing: Motion.entrance,
+                duration: Motion.showDuration, timing: Motion.curve,
                 completion: nil)
     }
 
@@ -258,7 +244,7 @@ final class PillWindowController {
 
         let fromOpacity = layer.presentation()?.opacity ?? layer.opacity
         let fromTransform = layer.presentation()?.transform ?? CATransform3DIdentity
-        let toTransform = positionAnchoredTransform(Motion.exitScale)
+        let toTransform = positionAnchoredTransform(hiddenScale)
 
         layer.removeAllAnimations()
         layer.opacity = 0
@@ -267,10 +253,14 @@ final class PillWindowController {
         animate(layer, key: "hide",
                 fromOpacity: fromOpacity, toOpacity: 0,
                 fromTransform: fromTransform, toTransform: toTransform,
-                duration: Motion.hideDuration, timing: Motion.exit) { [weak self] in
+                duration: Motion.hideDuration, timing: Motion.curve) { [weak self] in
             guard let self, self.animationToken == token else { return }
             self.panel.orderOut(nil)
         }
+    }
+
+    private var hiddenScale: CGFloat {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : Motion.hiddenScale
     }
 
     /// A transform that scales `container` while pinning its anchor edge, so growth
@@ -341,7 +331,7 @@ final class PillWindowController {
         let contentSize = hosting.fittingSize
         guard contentSize.width > 0, contentSize.height > 0 else { return }
 
-        let padding = Layout.nebulaPadding
+        let padding = Layout.shadowPadding
         let panelSize = NSSize(width: contentSize.width + padding * 2,
                                height: contentSize.height + padding * 2)
 
@@ -358,19 +348,14 @@ final class PillWindowController {
         let frame = NSRect(origin: origin, size: panelSize)
         let containerFrame = NSRect(origin: .zero, size: panelSize)
         let hostingFrame = NSRect(x: padding, y: padding, width: contentSize.width, height: contentSize.height)
-        let nebulaFrame = hostingFrame.insetBy(dx: -Layout.nebulaHorizontalBleed,
-                                               dy: -Layout.nebulaVerticalBleed)
         guard Self.needsGeometryUpdate(current: panel.frame, proposed: frame)
-                || container.frame != containerFrame || hosting.frame != hostingFrame
-                || nebulaView.frame != nebulaFrame else { return }
+                || container.frame != containerFrame || hosting.frame != hostingFrame else { return }
         isProgrammaticMove = true
         panel.setFrame(frame, display: true)
         isProgrammaticMove = false
 
         container.frame = containerFrame
         hosting.frame = hostingFrame
-        nebulaView.frame = nebulaFrame
-        nebulaView.needsDisplay = true
     }
 
     static func needsGeometryUpdate(current: NSRect, proposed: NSRect) -> Bool {
@@ -380,14 +365,14 @@ final class PillWindowController {
     private func currentSafeContentSize() -> NSSize {
         let contentSize = hosting.fittingSize
         return NSSize(
-            width: contentSize.width > 0 ? contentSize.width : max(1, panel.frame.width - Layout.nebulaPadding * 2),
-            height: contentSize.height > 0 ? contentSize.height : max(1, panel.frame.height - Layout.nebulaPadding * 2)
+            width: contentSize.width > 0 ? contentSize.width : max(1, panel.frame.width - Layout.shadowPadding * 2),
+            height: contentSize.height > 0 ? contentSize.height : max(1, panel.frame.height - Layout.shadowPadding * 2)
         )
     }
 
     func updatePosition(animated: Bool = false) {
         guard let screen = screenProvider() ?? Self.fallbackScreenGeometry() else { return }
-        let padding = Layout.nebulaPadding
+        let padding = Layout.shadowPadding
         let safeContentSize = currentSafeContentSize()
 
         let position = SettingsStore.shared.pillPosition
@@ -427,7 +412,7 @@ final class PillWindowController {
         for position: PillPosition,
         contentSize: NSSize,
         screen: ScreenGeometry,
-        padding: CGFloat = Layout.nebulaPadding,
+        padding: CGFloat = Layout.shadowPadding,
         screenInset: CGFloat = Layout.screenInset
     ) -> NSPoint {
         PillPosition.origin(
@@ -524,72 +509,6 @@ internal final class PillPanel: NSPanel {
         }
 
         onDragEnded?(lastOrigin)
-    }
-}
-
-/// Draws a soft, irregular ambient haze behind the pill.
-///
-/// This intentionally avoids layer shadows and solid fills. The shape comes from
-/// overlapping translucent radial gradients, so there is no capsule outline or
-/// detectable hard edge.
-private final class NebulaGlowView: NSView {
-    override var isFlipped: Bool { true }
-
-    private struct Blob {
-        let x: CGFloat
-        let y: CGFloat
-        let rx: CGFloat
-        let ry: CGFloat
-        let alpha: CGFloat
-    }
-
-    private let blobs: [Blob] = [
-        Blob(x: 0.48, y: 0.50, rx: 0.58, ry: 0.34, alpha: 0.22),
-        Blob(x: 0.23, y: 0.44, rx: 0.34, ry: 0.26, alpha: 0.12),
-        Blob(x: 0.74, y: 0.39, rx: 0.36, ry: 0.24, alpha: 0.10),
-        Blob(x: 0.58, y: 0.68, rx: 0.46, ry: 0.22, alpha: 0.13),
-        Blob(x: 0.39, y: 0.26, rx: 0.40, ry: 0.20, alpha: 0.08),
-        Blob(x: 0.84, y: 0.62, rx: 0.22, ry: 0.18, alpha: 0.07)
-    ]
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setAllowsAntialiasing(true)
-        context.setShouldAntialias(true)
-        context.clear(bounds)
-
-        for blob in blobs {
-            drawBlob(blob, in: context)
-        }
-    }
-
-    private func drawBlob(_ blob: Blob, in context: CGContext) {
-        let center = CGPoint(x: bounds.width * blob.x, y: bounds.height * blob.y)
-        let radiusX = max(bounds.width * blob.rx, 1)
-        let radiusY = max(bounds.height * blob.ry, 1)
-
-        let colors = [
-            NuviPalette.nsCharcoal.withAlphaComponent(blob.alpha).cgColor,
-            NuviPalette.nsCharcoal.withAlphaComponent(blob.alpha * 0.42).cgColor,
-            NuviPalette.nsCharcoal.withAlphaComponent(blob.alpha * 0.12).cgColor,
-            NSColor.clear.cgColor
-        ] as CFArray
-        let locations: [CGFloat] = [0.0, 0.36, 0.70, 1.0]
-
-        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                        colors: colors,
-                                        locations: locations) else { return }
-
-        context.saveGState()
-        context.translateBy(x: center.x, y: center.y)
-        context.scaleBy(x: radiusX, y: radiusY)
-        context.drawRadialGradient(gradient,
-                                   startCenter: .zero,
-                                   startRadius: 0,
-                                   endCenter: .zero,
-                                   endRadius: 1,
-                                   options: [.drawsAfterEndLocation])
-        context.restoreGState()
     }
 }
 
