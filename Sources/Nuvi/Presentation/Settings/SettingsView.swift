@@ -17,25 +17,21 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .home: return "house.fill"
-        case .configuration: return "gearshape.fill"
-        case .appearance: return "circle.hexagongrid.fill"
-        case .vocabulary: return "book.fill"
-        case .history: return "clock.fill"
-        case .modes: return "plus.square.fill"
-        case .sound: return "speaker.wave.2.fill"
-        case .models: return "square.stack.3d.up.fill"
+        case .home: return "house"
+        case .configuration: return "gearshape"
+        case .appearance: return "drop"
+        case .vocabulary: return "character.book.closed"
+        case .history: return "clock"
+        case .modes: return "textformat"
+        case .sound: return "speaker.wave.2"
+        case .models: return "square.stack.3d.up"
         }
-    }
-
-    var tint: Color {
-        NuviPalette.lavender
     }
 }
 
 struct SettingsView: View {
     @ObservedObject var updates: AppUpdateService
-    @State private var selection: SettingsSection = .configuration
+    @State var selection: SettingsSection = .configuration
     @ObservedObject private var loc = LocalizationStore.shared
 
     private func sectionName(_ s: SettingsSection) -> String {
@@ -53,29 +49,48 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsSection.allCases, selection: $selection) { section in
-                HStack(spacing: 10) {
-                    IconTile(symbol: section.icon, color: section.tint)
-                    Text(sectionName(section)).font(.system(size: 13))
+            // Not a List: its selection takes the system accent, usually blue.
+            VStack(spacing: 2) {
+                ForEach(SettingsSection.allCases) { section in
+                    SidebarRow(title: sectionName(section), symbol: section.icon, isSelected: section == selection) {
+                        selection = section
+                    }
                 }
-                .tag(section)
-                .padding(.vertical, 2)
+                Spacer(minLength: 0)
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .focusable()
+            .focusEffectDisabled()
+            .onMoveCommand(perform: moveSelection)
+            .frame(width: 210)
+            .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(210)
         } detail: {
             if selection == .models {
                 ModelsLibraryView()
                     .background(NuviTheme.background)
             } else {
-                ScrollView { detail.padding(24) }
+                ScrollView { detail.padding(.horizontal, 28).padding(.bottom, 28) }
                     .background(NuviTheme.background)
             }
         }
-        .frame(width: 780, height: 580)
+        .frame(width: 820, height: 620)
+        .toggleStyle(NuviSwitchStyle())
         .preferredColorScheme(.dark)
         .fontDesign(.rounded)
         .tint(NuviPalette.lavender)
         .foregroundStyle(NuviPalette.softWhite)
+    }
+
+    private func moveSelection(_ direction: MoveCommandDirection) {
+        let sections = SettingsSection.allCases
+        guard let index = sections.firstIndex(of: selection) else { return }
+        switch direction {
+        case .up: selection = sections[max(0, index - 1)]
+        case .down: selection = sections[min(sections.count - 1, index + 1)]
+        default: break
+        }
     }
 
     @ViewBuilder
@@ -101,7 +116,7 @@ private struct PanelScaffold<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(title).font(.system(size: 26, weight: .bold))
+            Text(title).font(.system(size: 24, weight: .bold))
             content
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -194,7 +209,7 @@ private struct HomePanel: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxHeight: .infinity)
-                .opacity(0.5)
+                .opacity(0.16)
                 .offset(x: 90)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -250,8 +265,7 @@ private struct ConfigurationPanel: View {
                     Picker("", selection: $loc.language) {
                         ForEach(AppLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    .labelsHidden()
-                    .frame(width: 200)
+                    .settingPicker()
                 }
             }
 
@@ -261,8 +275,7 @@ private struct ConfigurationPanel: View {
                     Picker("", selection: $locale) {
                         ForEach(localeCodes, id: \.self) { Text(localeName($0)).tag($0) }
                     }
-                    .labelsHidden()
-                    .frame(width: 200)
+                    .settingPicker()
                     .onChange(of: locale) { _, new in SettingsStore.shared.localeIdentifier = new }
                 }
                 RowDivider()
@@ -271,8 +284,7 @@ private struct ConfigurationPanel: View {
                     Picker("", selection: $engine) {
                         ForEach(EnginePreference.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    .labelsHidden()
-                    .frame(width: 200)
+                    .settingPicker()
                     .onChange(of: engine) { _, new in SettingsStore.shared.enginePreference = new }
                 }
                 RowDivider()
@@ -284,8 +296,7 @@ private struct ConfigurationPanel: View {
                         Text(tr("Standard", "Estándar")).tag(DictationDeliveryMode.standard)
                         Text(tr("Live (Beta)", "En vivo (Beta)")).tag(DictationDeliveryMode.live)
                     }
-                    .labelsHidden()
-                    .frame(width: 200)
+                    .settingPicker()
                     .onChange(of: deliveryMode) { _, new in setDeliveryMode(new) }
                 }
                 RowDivider()
@@ -301,8 +312,7 @@ private struct ConfigurationPanel: View {
                             Text(translationTargetName(target)).tag(target)
                         }
                     }
-                    .labelsHidden()
-                    .frame(width: 200)
+                    .settingPicker()
                     .onChange(of: translationTarget) { _, new in
                         SettingsStore.shared.translationTarget = new
                     }
@@ -333,8 +343,7 @@ private struct ConfigurationPanel: View {
                             Text("2.0s").tag(2.0)
                             Text("3.0s").tag(3.0)
                         }
-                        .labelsHidden()
-                        .frame(width: 200)
+                        .settingPicker()
                         .onChange(of: silenceDuration) { _, value in
                             SettingsStore.shared.silenceDurationThreshold = value
                         }
@@ -357,8 +366,7 @@ private struct ConfigurationPanel: View {
                             Text(tr("Disconnected device", "Dispositivo desconectado")).tag(inputDeviceUID)
                         }
                     }
-                    .labelsHidden()
-                    .frame(width: 200)
+                    .settingPicker()
                     .onChange(of: inputDeviceUID) { _, new in SettingsStore.shared.inputDeviceUID = new }
                 }
             }
@@ -559,20 +567,22 @@ private struct AppearancePanel: View {
                     preview
                     VStack(alignment: .leading, spacing: 14) {
                         stylePickerRow
-                        RowDivider()
+                        RowDivider().padding(.horizontal, -14)
                         presetRow
-                        RowDivider()
+                        RowDivider().padding(.horizontal, -14)
                         brandPaletteRow
-                        RowDivider()
+                        RowDivider().padding(.horizontal, -14)
                         slider(tr("Sensitivity", "Sensibilidad"), value: $store.settings.sensitivity, range: 0.2...3.0)
                         slider(tr("Core responsiveness", "Sensibilidad del núcleo"), value: $store.settings.coreSensitivity, range: 0.2...3.0)
                         slider(tr("Droplet responsiveness", "Sensibilidad de las gotas"), value: $store.settings.dropletSensitivity, range: 0.2...3.0)
                         slider(tr("Core size", "Tamaño del núcleo"), value: $store.settings.coreSize, range: 0.05...0.4)
                         slider(tr("Reach", "Alcance"), value: $store.settings.reach, range: 0.1...1.2)
-                        slider(tr("Spikiness", "Puntas"), value: $store.settings.spikiness, range: 1...8)
                         slider(tr("Viscosity", "Viscosidad"), value: $store.settings.viscosity, range: 0.005...0.12)
                         slider(tr("Speed", "Velocidad"), value: $store.settings.speed, range: 0.1...3)
-                        slider(tr("Fingers", "Dedos"), value: $store.settings.spikeCount, range: 3...14, step: 1)
+                        if store.settings.style == .spikes {
+                            slider(tr("Spikiness", "Puntas"), value: $store.settings.spikiness, range: 1...8)
+                            slider(tr("Spikes", "Espigas"), value: $store.settings.spikeCount, range: 3...14, step: 1)
+                        }
                         Button(tr("Reset to default", "Restablecer valores")) { store.reset() }
                             .padding(.top, 2)
                     }
@@ -654,12 +664,10 @@ private struct AppearancePanel: View {
 
             Button { mic.toggle() } label: {
                 Label(mic.active ? tr("Stop mic", "Detener mic") : tr("Test with mic", "Probar con mic"),
-                      systemImage: mic.active ? "mic.slash.fill" : "mic.fill")
+                      systemImage: mic.active ? "stop.fill" : "mic.fill")
                     .font(.system(size: 12))
             }
             .buttonStyle(.bordered)
-            .controlSize(.small)
-            .tint(NuviPalette.lavender)
 
             if mic.denied {
                 Text(tr("Microphone access denied.\nEnable it in System Settings.",
@@ -901,10 +909,7 @@ private struct VocabularyPanel: View {
                             TextField(tr("Heard", "Escuchado"), text: $rule.from).textFieldStyle(.roundedBorder)
                             Image(systemName: "arrow.right").foregroundStyle(.secondary)
                             TextField(tr("Replace with", "Reemplazar por"), text: $rule.to).textFieldStyle(.roundedBorder)
-                            Button(role: .destructive) { store.delete(rule) } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.borderless)
+                            RowIconButton(title: tr("Delete", "Eliminar"), symbol: "trash", role: .destructive) { store.delete(rule) }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
@@ -913,6 +918,7 @@ private struct VocabularyPanel: View {
             }
 
             Button { store.add() } label: { Label(tr("Add term", "Agregar término"), systemImage: "plus") }
+                .buttonStyle(.bordered)
         }
     }
 }
@@ -1009,19 +1015,14 @@ private struct SoundPresetRow: View {
                         Text(preset.displayName).tag(preset)
                     }
                 }
-                .labelsHidden()
-                .frame(width: 210)
+                .settingPicker()
                 .onChange(of: preset) { _, new in
                     SettingsStore.shared.setSoundPreset(new, for: event)
                 }
 
-                Button {
+                RowIconButton(title: tr("Preview sound", "Escuchar sonido"), symbol: "play.fill") {
                     NuviSound.preview(preset)
-                } label: {
-                    Image(systemName: "speaker.wave.2.fill")
                 }
-                .buttonStyle(.borderless)
-                .help(tr("Preview sound", "Escuchar sonido"))
             }
         }
     }
@@ -1047,8 +1048,7 @@ private struct ModesPanel: View {
                     Picker("", selection: $store.activeModeID) {
                         ForEach(store.modes) { Text($0.name).tag($0.id) }
                     }
-                    .labelsHidden()
-                    .frame(width: 200)
+                    .settingPicker()
                 }
             }
 
@@ -1061,6 +1061,7 @@ private struct ModesPanel: View {
             }
 
             Button { store.add() } label: { Label(tr("Add mode", "Agregar modo"), systemImage: "plus") }
+                .buttonStyle(.bordered)
         }
         .onAppear { appStore.refresh() }
     }
@@ -1079,10 +1080,7 @@ private struct ModeEditor: View {
                 HStack(spacing: 8) {
                     TextField(tr("Mode name", "Nombre del modo"), text: $mode.name).textFieldStyle(.roundedBorder)
                     if canDelete {
-                        Button(role: .destructive, action: onDelete) {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.borderless)
+                        RowIconButton(title: tr("Delete", "Eliminar"), symbol: "trash", role: .destructive, action: onDelete)
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 11)
@@ -1092,7 +1090,7 @@ private struct ModeEditor: View {
                     Picker("", selection: $mode.formatting) {
                         ForEach(TextFormatting.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    .labelsHidden().frame(width: 160)
+                    .settingPicker()
                 }
 
                 RowDivider()
@@ -1116,15 +1114,27 @@ private struct ModeEditor: View {
                     )) {
                         Text(tr("None", "Ninguna")).tag("")
                         ForEach(apps, id: \.bundleID) { Text($0.name).tag($0.bundleID) }
+                        // The bound app may not be running; without its tag the menu would be blank.
+                        if let id = mode.autoActivateBundleID, !apps.contains(where: { $0.bundleID == id }) {
+                            Text(AppInfo.installedName(bundleID: id)).tag(id)
+                        }
                     }
-                    .labelsHidden().frame(width: 200)
+                    .settingPicker()
                 }
             }
         }
     }
 }
 
-private struct AppInfo: Hashable { let name: String; let bundleID: String }
+private struct AppInfo: Hashable {
+    let name: String
+    let bundleID: String
+
+    static func installedName(bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
+        return FileManager.default.displayName(atPath: url.path)
+    }
+}
 
 @MainActor
 private final class RunningAppsStore: ObservableObject {
@@ -1160,7 +1170,7 @@ private struct HistoryPanel: View {
                     .disabled(store.entries.isEmpty && store.lastPersistenceError == nil)
             }
             .padding(10)
-            .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: 10))
+            .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous))
 
             if let error = store.lastPersistenceError {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1174,7 +1184,7 @@ private struct HistoryPanel: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-                .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: 10))
+                .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous))
             }
 
             if filtered.isEmpty {
@@ -1195,15 +1205,13 @@ private struct HistoryPanel: View {
                 Text(entry.date, format: .relative(presentation: .named))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
-                Button { copy(entry.text) } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.borderless)
-                Button(role: .destructive) { store.delete(entry) } label: { Image(systemName: "trash") }
-                    .buttonStyle(.borderless)
+                RowIconButton(title: tr("Copy", "Copiar"), symbol: "doc.on.doc") { copy(entry.text) }
+                RowIconButton(title: tr("Delete", "Eliminar"), symbol: "trash", role: .destructive) { store.delete(entry) }
             }
         }
         .padding(12)
-        .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(NuviTheme.cardStroke, lineWidth: 1))
+        .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous).strokeBorder(NuviTheme.cardStroke, lineWidth: 1))
     }
 
     private func copy(_ text: String) {

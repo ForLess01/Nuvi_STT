@@ -44,7 +44,7 @@ struct AppUpdatesCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 20) {
             SectionHeader(text: tr("Updates", "Actualizaciones"))
             Card {
                 VStack(alignment: .leading, spacing: 10) {

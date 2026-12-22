@@ -74,8 +74,7 @@ struct ModelsLibraryView: View {
             // Cabecera: Título y Selector de Filtros
             HStack {
                 Text(tr("Models Library", "Biblioteca de Modelos"))
-                    .font(.title2)
-                    .bold()
+                    .font(.system(size: 24, weight: .bold))
 
                 Spacer()
 
@@ -156,10 +155,11 @@ struct ModelsLibraryView: View {
                         )
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.top, 4)
+                .padding(.bottom, 28)
             }
         }
-        .padding(20)
+        .padding(.horizontal, 28)
         .onAppear {
             downloadService.refreshDownloadedModels()
             configuration = SettingsStore.shared.transcriptionConfiguration

@@ -23,7 +23,10 @@ final class SettingsWindowController {
         let hosting = NSHostingController(rootView: SettingsView(updates: updates))
         let window = NSWindow(contentViewController: hosting)
         window.title = "Nuvi Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        // The sidebar's glass runs the full height of the window, under the buttons.
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.center()

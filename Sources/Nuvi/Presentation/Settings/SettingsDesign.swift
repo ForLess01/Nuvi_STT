@@ -5,35 +5,92 @@ import SwiftUI
 enum NuviTheme {
     static let background = NuviPalette.charcoal
     static let card = NuviPalette.softWhite.opacity(0.055)
-    static let cardStroke = NuviPalette.softWhite.opacity(0.10)
+    static let cardStroke = NuviPalette.softWhite.opacity(0.07)
+    static let cardRadius: CGFloat = 14
     static let separator = NuviPalette.softWhite.opacity(0.08)
     static let keycap = NuviPalette.lavender.opacity(0.16)
 }
 
-/// Colored rounded-square icon, like the sidebar tiles in SuperWhisper.
-struct IconTile: View {
+/// A section in the sidebar. One quiet symbol per row; only the selected one takes
+/// the brand color.
+struct SidebarRow: View {
+    let title: String
     let symbol: String
-    let color: Color
+    let isSelected: Bool
+    let action: () -> Void
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(NuviPalette.charcoal)
-            .frame(width: 22, height: 22)
-            .background(NuviPalette.lavender, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .symbolVariant(isSelected ? .fill : .none)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isSelected ? NuviPalette.lavender : NuviPalette.softWhite.opacity(0.7))
+                    .frame(width: 22, height: 22)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+        }
+        .buttonStyle(HighlightButtonStyle(isOn: isSelected))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-/// Uppercase muted section header above a card.
+/// Section title. It sits close to its own card and away from the previous one.
 struct SectionHeader: View {
     let text: String
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
-            .kerning(0.6)
-            .foregroundStyle(.secondary)
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(NuviPalette.softWhite.opacity(0.85))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 2)
+            .padding(.top, 8)
+            .padding(.bottom, -10)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Every toggle in Settings is a small switch in the brand color.
+struct NuviSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(NuviPalette.lavender)
+    }
+}
+
+extension View {
+    /// A menu at the end of a row: as wide as its text, flush with the other controls.
+    func settingPicker(maxWidth: CGFloat = 220) -> some View {
+        labelsHidden()
+            .tint(NuviPalette.softWhite)
+            .frame(maxWidth: maxWidth, alignment: .trailing)
+    }
+}
+
+/// A symbol that acts on its row: copy, delete, preview.
+struct RowIconButton: View {
+    let title: String
+    let symbol: String
+    var role: ButtonRole?
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: role, action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(NuviPalette.softWhite.opacity(0.7))
+                .frame(width: 16, height: 18)
+        }
+        .buttonStyle(HighlightButtonStyle())
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
@@ -45,9 +102,9 @@ struct Card<Content: View>: View {
         VStack(spacing: 0) {
             content
         }
-        .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous)
                 .strokeBorder(NuviTheme.cardStroke, lineWidth: 1)
         )
     }
@@ -81,7 +138,7 @@ struct RowDivider: View {
         Rectangle()
             .fill(NuviTheme.separator)
             .frame(height: 1)
-            .padding(.leading, 14)
+            .padding(.horizontal, 14)
     }
 }
 
