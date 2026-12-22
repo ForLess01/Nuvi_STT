@@ -27,15 +27,15 @@ final class MenuPopupController {
         hosting = FirstClickHostingView(rootView: MenuPopupView(model: model) { relay.changed?() })
         hosting.sizingOptions = [.intrinsicContentSize]
 
-        // The hosting view stays inside a plain container: as the content view
+        // The hosting view stays inside a plain container: directly in the glass
         // it would resize the window by itself in the middle of a layout pass.
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = Self.roundedMask(radius: NuviSurface.cornerRadius)
-        background.addSubview(hosting)
-        panel.contentView = background
+        let container = NSView()
+        container.addSubview(hosting)
+        let glass = NSGlassEffectView()
+        glass.style = .regular
+        glass.cornerRadius = NuviSurface.cornerRadius
+        glass.contentView = container
+        panel.contentView = glass
 
         relay.changed = { [weak self] in
             DispatchQueue.main.async { self?.layoutIfVisible() }
@@ -150,18 +150,6 @@ final class MenuPopupController {
         if event.window !== panel, event.window !== button?.window { close() }
         return false
     }
-
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }
 }
 
 /// Lets the view report size changes before its controller finished `init`.
@@ -187,6 +175,8 @@ final class MenuPopupPanel: NSPanel {
         backgroundColor = .clear
         isOpaque = false
         hasShadow = true
+        // Dark glass, also when macOS is in light mode.
+        appearance = NSAppearance(named: .darkAqua)
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
