@@ -579,6 +579,9 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     private let duckingStrategy: AudioDuckingStrategy
     private let outputDucker: OutputAudioDucker?
     private var activeOutputDucking = false
+    private let audioSource: () -> AudioSource
+    private let openSystemAudio: () throws -> SystemAudioInput
+    private var systemAudio: SystemAudioInput?
     private let controlLock = NSRecursiveLock()
     private var activeDiagnostics: AudioCaptureDiagnostics?
 
@@ -593,6 +596,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride = nil
         duckingStrategy = .smoothOutputVolume
         outputDucker = OutputAudioDucker.shared
+        audioSource = { SettingsStore.shared.audioSource }
+        openSystemAudio = { try SystemAudioTap() }
     }
 
     // Internal seam for lifecycle tests; production construction uses the
@@ -602,6 +607,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride = nil
         duckingStrategy = .voiceProcessingIO
         outputDucker = nil
+        audioSource = { .microphone }
+        openSystemAudio = { try SystemAudioTap() }
         self.activeSession = activeSession
     }
 
@@ -610,8 +617,12 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         backendFactory: AudioCaptureBackendFactory,
         inputDeviceOverride: AudioDeviceID? = nil,
         duckingStrategy: AudioDuckingStrategy = .voiceProcessingIO,
-        outputDucker: OutputAudioDucker? = nil
+        outputDucker: OutputAudioDucker? = nil,
+        audioSource: @escaping () -> AudioSource = { .microphone },
+        openSystemAudio: @escaping () throws -> SystemAudioInput = { try SystemAudioTap() }
     ) {
+        self.audioSource = audioSource
+        self.openSystemAudio = openSystemAudio
         self.backendFactory = backendFactory
         self.inputDeviceOverride = inputDeviceOverride
         self.duckingStrategy = duckingStrategy
@@ -621,10 +632,13 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     deinit {
         controlLock.lock()
         cleanupCaptureLocked(immediateDuckRestore: true)
+        closeSystemAudioLocked()
         controlLock.unlock()
     }
 
     public func requestPermission() async -> Bool {
+        // The Mac's audio has a permission of its own, asked when the tap opens.
+        if audioSource() == .systemAudio { return true }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             return true
@@ -642,14 +656,25 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         defer { controlLock.unlock() }
         stopLocked()
 
+        // Turning down the sound that is being transcribed would defeat the purpose.
+        let listensToSystem = audioSource() == .systemAudio
+        let configuration = listensToSystem ? AudioCaptureConfiguration(duckOtherAudio: false) : configuration
         var backendForCleanup: AudioCaptureBackend?
         let useSmoothVolumeDucking = configuration.duckOtherAudio && duckingStrategy == .smoothOutputVolume
         let backendConfiguration = useSmoothVolumeDucking
             ? AudioCaptureConfiguration(duckOtherAudio: false)
             : configuration
         do {
-            let selection = try inputDeviceOverride.map { (id: $0, uid: Optional<String>.none) }
-                ?? chosenInputDevice(configuration: backendConfiguration)
+            let selection: (id: AudioDeviceID, uid: String?)
+            if listensToSystem {
+                let input = try openSystemAudio()
+                systemAudio = input
+                selection = (input.deviceID, nil)
+                NSLog("Nuvi/audio: input=system audio (id=\(input.deviceID))")
+            } else {
+                selection = try inputDeviceOverride.map { ($0, nil) }
+                    ?? chosenInputDevice(configuration: backendConfiguration)
+            }
             let device = selection.id
             let backend = try backendFactory.makeBackend(configuration: backendConfiguration, inputDevice: device)
             backendForCleanup = backend
@@ -704,10 +729,12 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         } catch let error as AudioCaptureError {
             cleanupCaptureLocked()
             cleanup(backend: backendForCleanup)
+            closeSystemAudioLocked()
             throw error
         } catch {
             cleanupCaptureLocked()
             cleanup(backend: backendForCleanup)
+            closeSystemAudioLocked()
             NSLog("Nuvi/audio: failed to start microphone capture: \(String(describing: error))")
             if backendConfiguration.duckOtherAudio {
                 throw AudioCaptureError.nativeDuckingUnavailable(
@@ -730,7 +757,15 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
 
     @discardableResult
     private func stopLocked() -> Bool {
-        cleanupCaptureLocked()
+        let hadSession = cleanupCaptureLocked()
+        closeSystemAudioLocked()
+        return hadSession
+    }
+
+    /// Only after the audio unit that reads from the tap is gone.
+    private func closeSystemAudioLocked() {
+        systemAudio?.close()
+        systemAudio = nil
     }
 
     @discardableResult

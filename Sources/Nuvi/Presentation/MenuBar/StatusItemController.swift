@@ -21,6 +21,13 @@ struct StatusMenuCopy: Equatable {
         case .idle, .inserted, .copied, .notice, .error: return text("Start Dictation", "Iniciar dictado")
         }
     }
+    var audioSource: String { text("Listen to", "Escuchar") }
+    var audioSourceDetail: String {
+        text(
+            "Mac audio transcribes what is playing: a call, a video, a voice note",
+            "Audio de la Mac transcribe lo que suena: una llamada, un video, una nota de voz"
+        )
+    }
     var lowerAudio: String { text("Lower other audio while dictating", "Bajar el resto del audio al dictar") }
     var showStatus: String { text("Show status in the menu bar", "Mostrar estado en la barra de menú") }
     var showPill: String { text("Show the pill", "Mostrar la píldora") }
@@ -49,6 +56,13 @@ struct StatusMenuCopy: Equatable {
         switch mode {
         case .standard: return text("Standard", "Estándar")
         case .live: return text("Live (Beta)", "En vivo (Beta)")
+        }
+    }
+
+    func audioSourceLabel(_ source: AudioSource) -> String {
+        switch source {
+        case .microphone: return text("Microphone", "Micrófono")
+        case .systemAudio: return text("Mac audio", "Audio de la Mac")
         }
     }
 

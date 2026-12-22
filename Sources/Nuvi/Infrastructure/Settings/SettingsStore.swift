@@ -188,6 +188,17 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.silenceDurationThreshold) }
     }
 
+    /// Whether dictation listens to a microphone or to what the Mac is playing. The
+    /// chosen microphone is kept apart, so switching back restores it.
+    public var audioSource: AudioSource {
+        get { AudioSource(rawValue: defaults.string(forKey: Keys.audioSource) ?? "") ?? .microphone }
+        set {
+            guard newValue != audioSource else { return }
+            defaults.set(newValue.rawValue, forKey: Keys.audioSource)
+            notifyOutputPreferencesChanged()
+        }
+    }
+
     /// Which input device to capture from, by CoreAudio device UID.
     ///   ""        → Automatic: built-in mic if present, else system default. Keeps
     ///               a Bluetooth headset in A2DP so its music is never degraded.
@@ -278,6 +289,7 @@ public final class SettingsStore: @unchecked Sendable {
         static let hasAcknowledgedLiveMode = "nuvi.hasAcknowledgedLiveModeV2"
         static let silenceDetectionEnabled = "nuvi.silenceDetectionEnabled"
         static let silenceDurationThreshold = "nuvi.silenceDurationThreshold"
+        static let audioSource = "nuvi.audioSource"
         static let inputDeviceUID = "nuvi.inputDeviceUID"
         static let selectedModelID = "nuvi.selectedModelID"
         static let duckAudioDuringDictation = "duckAudioDuringDictation"
