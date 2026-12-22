@@ -60,7 +60,8 @@ Extract and verify the archive before publication.
 
 Keep publication and Homebrew changes explicitly authorized. Nuvi's update
 checker reads stable GitHub release metadata; pushing a commit alone does not
-announce an app update, and the checker does not install one.
+announce an app update. Since 2.4.0 users can install the published `Nuvi.zip` from
+Settings, so its digest, version and signer must be right before publishing.
 
 ## Signing is not notarization
 

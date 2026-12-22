@@ -7,8 +7,8 @@
 **Speak. Release the shortcut. Keep writing.**
 
 Nuvi lives in your Mac's menu bar and turns speech into text at the cursor. Hold a
-push-to-talk shortcut or toggle dictation, watch the floating ferrofluid pill, and
-continue in the app you were already using.
+push-to-talk shortcut or toggle dictation, watch a simulated ferrofluid react to your voice
+in a dark glass pill, and continue in the app you were already using.
 
 Native Swift, AppKit, SwiftUI and Metal — no Electron or Python runtime.
 
@@ -39,7 +39,9 @@ include speech models. Prefer a source build? See [development](docs/development
 | **Toggle or push to talk** | Dictate hands-free, or hold a shortcut and release to finish. |
 | **Audio ducking** | Smoothly lower output audio while recording and restore it on stop; enabled by default. |
 | **On-device engines** | Choose Apple SpeechAnalyzer, WhisperKit or Parakeet in the Models Library. |
-| **A visible—or quiet—interface** | Ferrofluid pill and menu-bar status, with independent visibility controls. |
+| **A visible—or quiet—interface** | Dark Liquid Glass pill and menu-bar status, with independent visibility controls. |
+| **Simulated ferrofluid** | A particle fluid with surface tension, viscosity and magnetic repulsion: your voice makes it stretch, split and merge. |
+| **Menu bar popup** | Start or stop dictation, switch modes, copy recent transcriptions and change everyday settings. |
 | **LIVE & translation · Beta** | Insert text progressively or translate output with Apple's Translation framework. |
 | **Your writing workflow** | Recent transcriptions, vocabulary replacements and modes for formatting or app-specific preferences. |
 
@@ -57,7 +59,7 @@ shows the earlier status presentation; current UI details may differ.
 
 ## First dictation
 
-1. Open Nuvi and find its menu-bar icon; it does not use a Dock window.
+1. Open Nuvi and click its menu-bar icon; it does not use a Dock window.
 2. Allow **Microphone**, **Speech Recognition** for Apple's engine, and
    **Accessibility** for insertion into other apps. Finish any requested model setup.
 3. Focus an editable field, press **⌥ Space**, speak, then press it again to finish.
@@ -131,8 +133,8 @@ comparative speed or accuracy benchmark.
   depend on Apple's framework.
 - **Models are local after download.** Availability and preparation differ by
   engine; selecting a model is not proof that it is ready for offline use.
-- **Update notices contact GitHub for release metadata**, not your recordings
-  or transcriptions. They do not download or install an update.
+- **Update checks contact GitHub for release metadata**, never your recordings
+  or transcriptions. An update is downloaded only when you choose **Update & Restart**.
 
 </details>
 
@@ -143,6 +145,9 @@ Nuvi checks for stable releases on startup and every 12 hours, with throttling
 across restarts. **Settings → Configuration → Updates** shows the installed and
 available versions, last check and manual refresh. Notifications are optional;
 the Settings notice remains available if macOS blocks alerts.
+
+From 2.4.0 on, **Update & Restart** downloads the release, verifies its checksum and
+signer, keeps a rollback copy and relaunches Nuvi.
 
 To upgrade a Homebrew installation:
 
@@ -155,7 +160,7 @@ brew upgrade --cask nuvi
 
 ## Project guide
 
-Release notes: [Nuvi 2.4.0](docs/releases/v2.4.0.md).
+Release notes: [Nuvi 2.5.0](docs/releases/v2.5.0.md).
 
 | Looking for… | Start here |
 | --- | --- |
