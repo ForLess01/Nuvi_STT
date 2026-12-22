@@ -397,13 +397,15 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testStandardPreservesSegmentFinalsAndDeduplicatesCumulativeFinals() async {
-        for events: [TranscriptionEvent] in [
-            [.partial("First phrase"), .final("First phrase."),
-             .partial("Second phrase"), .final("Second phrase.")],
-            [.final("First phrase."), .partial("First phrase. Second phrase"),
-             .final("First phrase. Second phrase.")]
-        ] {
+        let cases: [(TranscriptionResultScope, [TranscriptionEvent])] = [
+            (.segment, [.partial("First phrase"), .final("First phrase."),
+                        .partial("Second phrase"), .final("Second phrase.")]),
+            (.session, [.final("First phrase."), .partial("First phrase. Second phrase"),
+                        .final("First phrase. Second phrase.")])
+        ]
+        for (scope, events) in cases {
             let engine = FakeEngine()
+            engine.resultScope = scope
             engine.events = events
             let injector = FakeTextInjector()
             let controller = DictationController(
@@ -416,6 +418,81 @@ final class DictationControllerTests: XCTestCase {
             XCTAssertEqual(injector.insertedTexts, ["First phrase. Second phrase."])
             XCTAssertEqual(engine.reportingPartialsRequests, [false])
         }
+    }
+
+    func testSegmentFinalsKeepEveryWordThatRepeatsAcrossTheirBoundary() async {
+        let cases: [(segments: [String], expected: String)] = [
+            (["No", " Nosotros vamos"], "No Nosotros vamos"),
+            (["No.", " No."], "No. No."),
+            (["Compra pan.", " Pan integral, no blanco."], "Compra pan. Pan integral, no blanco."),
+            (["El código es 5 5", " 5 5 3 2"], "El código es 5 5 5 5 3 2")
+        ]
+        for mode: DictationDeliveryMode in [.standard, .live] {
+            for (segments, expected) in cases {
+                let output = await deliveredText(
+                    for: segments.flatMap { [.partial($0), .final($0)] },
+                    mode: mode
+                )
+                XCTAssertEqual(output, expected, "mode=\(mode)")
+            }
+        }
+    }
+
+    func testSegmentPartialRevisionReplacesOnlyItsOwnSegment() async {
+        let output = await deliveredText(
+            for: [.final("First sentence."), .partial(" beach"), .partial(" peach"), .final(" peach")],
+            mode: .live
+        )
+        XCTAssertEqual(output, "First sentence. peach")
+    }
+
+    func testSessionFinalReplacesHypothesesEvenWhenItsOpeningWordsWereCorrected() async {
+        let output = await deliveredText(
+            for: [.partial("Hola a todos los presentes"), .partial("el informe está listo"),
+                  .final("Buenas a todos. El informe está listo.")],
+            scope: .session,
+            mode: .live
+        )
+        XCTAssertEqual(output, "Buenas a todos. El informe está listo.")
+    }
+
+    func testSegmentAssemblerIgnoresContractionsAndEmptyResults() {
+        var assembler = LiveTranscriptAssembler(scope: .segment)
+
+        XCTAssertEqual(assembler.consume(.final("First sentence.")), "First sentence.")
+        XCTAssertEqual(assembler.consume(.partial(" Second one")), "First sentence. Second one")
+        XCTAssertNil(assembler.consume(.partial(" Second")))
+        XCTAssertNil(assembler.consume(.final("  ")))
+        XCTAssertEqual(assembler.consume(.final(" Second.")), "First sentence. Second.")
+    }
+
+    func testSessionPartialNeverSplitsAWordAfterAProtectedPrefix() {
+        var assembler = LiveTranscriptAssembler(scope: .session)
+
+        _ = assembler.consume(.partial("No"))
+        _ = assembler.consume(.partial("quiero"))
+        XCTAssertEqual(assembler.committed, "No")
+        XCTAssertEqual(assembler.consume(.partial("Nosotros vamos")), "No quiero Nosotros vamos")
+    }
+
+    private func deliveredText(
+        for events: [TranscriptionEvent],
+        scope: TranscriptionResultScope = .segment,
+        mode: DictationDeliveryMode
+    ) async -> String? {
+        let engine = FakeEngine()
+        engine.resultScope = scope
+        engine.events = events
+        let injector = FakeTextInjector()
+        let liveInjector = FakeLiveTextInjector()
+        let controller = DictationController(
+            audio: FakeAudioCapture(), engine: engine, history: HistoryStore(),
+            vocabulary: VocabularyStore(), modes: ModesStore(), textInjector: injector,
+            liveTextInjector: liveInjector, deliveryMode: { mode }
+        )
+        controller.start()
+        await yieldUntil { controller.state == .inserted }
+        return mode == .live ? liveInjector.finishedTexts.last : injector.insertedTexts.last
     }
 
     func testLiveModePreservesCommittedTextWhenEngineRestartsAfterPause() async {
@@ -460,7 +537,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testLiveAssemblerIgnoresSilenceAndProtectsDisjointPartialRestart() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(assembler.consume(.partial("Keep this text")), "Keep this text")
         XCTAssertNil(assembler.consume(.partial("   ")))
@@ -475,7 +552,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testLiveAssemblerDoesNotDeleteOnTemporaryPartialContraction() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(assembler.consume(.partial("A complete provisional phrase")), "A complete provisional phrase")
         XCTAssertNil(assembler.consume(.partial("A complete")))
@@ -487,14 +564,14 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testLiveAssemblerMergesOverlappingRestartWithoutRepeatingBoundaryWords() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(assembler.consume(.partial("one two three")), "one two three")
         XCTAssertEqual(assembler.consume(.partial("three four five")), "one two three four five")
     }
 
     func testLiveAssemblerAcceptsCumulativeResultsAfterACommittedSegment() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(assembler.consume(.final("First sentence.")), "First sentence.")
         XCTAssertEqual(
@@ -504,7 +581,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testLiveAssemblerUsesDisjointFinalAsAuthoritativeCorrection() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(assembler.consume(.partial("beach")), "beach")
         XCTAssertEqual(assembler.consume(.final("peach")), "peach")
@@ -512,7 +589,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testLiveAssemblerReplacesAssembledPartialsWithFullSessionFinal() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(assembler.consume(.partial("First phrase")), "First phrase")
         XCTAssertEqual(
@@ -526,7 +603,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testLiveAssemblerRecognizesPunctuatedParakeetFinalAfterAProvisionalRestart() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(
             assembler.consume(.partial("And so my fellow Americans ask not")),
@@ -545,7 +622,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     func testLiveAssemblerDoesNotEraseTailWhenCumulativePartialContractsToCommittedPrefix() {
-        var assembler = LiveTranscriptAssembler()
+        var assembler = LiveTranscriptAssembler(scope: .session)
 
         XCTAssertEqual(assembler.consume(.final("First sentence.")), "First sentence.")
         XCTAssertEqual(
@@ -1385,6 +1462,7 @@ private final class FakeAudioCapture: AudioCapturing, @unchecked Sendable {
 
 private final class FakeEngine: TranscriptionEngine, @unchecked Sendable {
     let identifier: String
+    var resultScope = TranscriptionResultScope.segment
     var prepareError: Error?
     var preparationGate: PreparationGate?
     var events: [TranscriptionEvent] = []

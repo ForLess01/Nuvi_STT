@@ -10,6 +10,7 @@ import AVFoundation
 /// here — that is the entire payoff of the port abstraction.
 public final class HybridTranscriptionEngine: TranscriptionEngine, @unchecked Sendable {
     public let identifier = "hybrid"
+    public var resultScope: TranscriptionResultScope { active.resultScope }
 
     private let primary: TranscriptionEngine
     private let fallback: TranscriptionEngine

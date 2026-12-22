@@ -11,6 +11,11 @@ public protocol TranscriptionEngine: AnyObject, Sendable {
     /// Stable identifier for diagnostics / settings (e.g. "speech-analyzer").
     var identifier: String { get }
 
+    /// What each emitted result covers. Read it after `prepare`, because a
+    /// routing adapter may only know its active engine by then. Deliberately
+    /// has no default: a wrong guess silently drops or duplicates words.
+    var resultScope: TranscriptionResultScope { get }
+
     /// Prepare for a locale and engine configuration: download/allocate models
     /// if the adapter needs to. Called once before the first session for that
     /// configuration and locale pair.

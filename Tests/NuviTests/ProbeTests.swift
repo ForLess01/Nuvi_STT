@@ -148,6 +148,7 @@ private actor ProbeAsyncGate {
 
 private final class ProbeEngineSpy: TranscriptionEngine, @unchecked Sendable {
     var identifier: String { "probe-spy" }
+    let resultScope = TranscriptionResultScope.segment
 
     func prepare(locale: Locale) async throws {}
 

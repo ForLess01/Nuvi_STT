@@ -150,16 +150,15 @@ enum Probe {
             print("[\(name)] feeding audio…")
 
             let stream = try makeStream(url)
-            var finalText = ""
+            var transcript = LiveTranscriptAssembler(
+                scope: engine.resultScope,
+                protectsUnfinalizedSegments: false
+            )
             for try await event in engine.transcribe(stream) {
                 try Task.checkCancellation()
-                switch event {
-                case .partial(let text): finalText = text
-                case .final(let text) where !text.isEmpty: finalText = text
-                case .final: break
-                }
+                _ = transcript.consume(event)
             }
-            print("[\(name)] RESULT: \"\(finalText)\"\n")
+            print("[\(name)] RESULT: \"\(transcript.text)\"\n")
         } catch is CancellationError {
             // Expected when the hard timeout or the caller cancels. This is not
             // an engine failure and must never be reported as ERROR.

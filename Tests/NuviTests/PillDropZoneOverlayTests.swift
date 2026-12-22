@@ -296,6 +296,7 @@ private final class TestAudioCapture: AudioCapturing, @unchecked Sendable {
 
 private final class TestEngine: TranscriptionEngine, @unchecked Sendable {
     let identifier = "test"
+    let resultScope = TranscriptionResultScope.segment
     func prepare(locale: Locale) async throws {}
     func transcribe(_ audio: AsyncStream<AVAudioPCMBuffer>) -> AsyncThrowingStream<TranscriptionEvent, Error> {
         AsyncThrowingStream { $0.finish() }
