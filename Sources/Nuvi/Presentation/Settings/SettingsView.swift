@@ -224,6 +224,7 @@ private struct ConfigurationPanel: View {
     @State private var locale = SettingsStore.shared.localeIdentifier
     @State private var restoreClipboard = SettingsStore.shared.restoreClipboard
     @State private var saveHistory = SettingsStore.shared.saveHistory
+    @State private var audioSource = SettingsStore.shared.audioSource
     @State private var inputDeviceUID = SettingsStore.shared.inputDeviceUID
     @StateObject private var deviceMonitor = AudioInputDeviceMonitor()
     @State private var launchAtLogin = (SMAppService.mainApp.status == .enabled)
@@ -350,6 +351,28 @@ private struct ConfigurationPanel: View {
                     }
                 }
                 RowDivider()
+                SettingRow(title: StatusMenuCopy(language: loc.language).audioSource,
+                           subtitle: audioSource == .systemAudio
+                               ? tr("macOS asks for permission the first time. If nothing is transcribed, allow Nuvi under Screen & System Audio Recording.",
+                                    "macOS pide permiso la primera vez. Si no se transcribe nada, autoriza a Nuvi en Grabación de pantalla y audio del sistema.")
+                               : StatusMenuCopy(language: loc.language).audioSourceDetail) {
+                    HStack(spacing: 8) {
+                        if audioSource == .systemAudio {
+                            Button(tr("Permission…", "Permiso…")) {
+                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                            }
+                            .controlSize(.small)
+                        }
+                        Picker("", selection: $audioSource) {
+                            ForEach(AudioSource.allCases, id: \.self) {
+                                Text(StatusMenuCopy(language: loc.language).audioSourceLabel($0)).tag($0)
+                            }
+                        }
+                        .settingPicker()
+                        .onChange(of: audioSource) { _, new in SettingsStore.shared.audioSource = new }
+                    }
+                }
+                RowDivider()
                 SettingRow(title: tr("Microphone", "Micrófono"),
                            subtitle: tr("Automatic preserves Bluetooth playback; explicit selection uses that device", "Automático preserva el audio Bluetooth; una selección explícita usa ese dispositivo")) {
                     Picker("", selection: $inputDeviceUID) {
@@ -369,6 +392,8 @@ private struct ConfigurationPanel: View {
                     .settingPicker()
                     .onChange(of: inputDeviceUID) { _, new in SettingsStore.shared.inputDeviceUID = new }
                 }
+                .disabled(audioSource == .systemAudio)
+                .opacity(audioSource == .systemAudio ? 0.4 : 1)
             }
 
             SectionHeader(text: tr("Behavior", "Comportamiento"))
@@ -441,6 +466,7 @@ private struct ConfigurationPanel: View {
         .onReceive(NotificationCenter.default.publisher(for: .nuviOutputPreferencesDidChange)) { _ in
             deliveryMode = SettingsStore.shared.dictationDeliveryMode
             translationTarget = SettingsStore.shared.translationTarget
+            audioSource = SettingsStore.shared.audioSource
         }
         .onReceive(NotificationCenter.default.publisher(for: .nuviTranscriptionConfigurationDidChange)) { _ in
             engine = SettingsStore.shared.enginePreference
@@ -663,8 +689,8 @@ private struct AppearancePanel: View {
             .shadow(color: NuviPalette.charcoal.opacity(0.4), radius: 8, y: 2)
 
             Button { mic.toggle() } label: {
-                Label(mic.active ? tr("Stop mic", "Detener mic") : tr("Test with mic", "Probar con mic"),
-                      systemImage: mic.active ? "stop.fill" : "mic.fill")
+                Label(mic.active ? tr("Stop", "Detener") : tr("Test with real sound", "Probar con sonido real"),
+                      systemImage: mic.active ? "stop.fill" : "waveform")
                     .font(.system(size: 12))
             }
             .buttonStyle(.bordered)

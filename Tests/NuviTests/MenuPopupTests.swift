@@ -91,12 +91,14 @@ final class MenuPopupTests: XCTestCase {
 
         model.translationTarget = .englishUK
         model.ducksAudio = false
+        model.audioSource = .systemAudio
         model.showsPill = false
         model.showsMenuBarStatus = false
         model.pillPosition = .bottomCenter
 
         XCTAssertEqual(settings.translationTarget, .englishUK)
         XCTAssertFalse(settings.duckAudioDuringDictation)
+        XCTAssertEqual(settings.audioSource, .systemAudio)
         XCTAssertFalse(settings.showPill)
         XCTAssertFalse(settings.showMenuBarStatus)
         XCTAssertEqual(settings.pillPosition, .bottomCenter)

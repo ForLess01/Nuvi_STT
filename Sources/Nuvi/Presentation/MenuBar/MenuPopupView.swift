@@ -189,7 +189,17 @@ private struct QuickSettingsPage: View {
                 .fixedSize()
             }
             .help(copy.translationDetail)
+            row(copy.audioSource) {
+                Picker(copy.audioSource, selection: $model.audioSource) {
+                    ForEach(AudioSource.allCases, id: \.self) { Text(copy.audioSourceLabel($0)).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            .help(copy.audioSourceDetail)
             toggle(copy.lowerAudio, $model.ducksAudio)
+                .disabled(model.audioSource == .systemAudio)
+                .opacity(model.audioSource == .systemAudio ? 0.4 : 1)
             toggle(copy.showStatus, $model.showsMenuBarStatus)
             toggle(copy.showPill, $model.showsPill)
             row(copy.pillPosition) {
