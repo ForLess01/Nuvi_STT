@@ -234,6 +234,7 @@ private struct ConfigurationPanel: View {
     @State private var translationTarget = SettingsStore.shared.translationTarget
     @State private var silenceDetection = SettingsStore.shared.silenceDetectionEnabled
     @State private var silenceDuration = SettingsStore.shared.silenceDurationThreshold
+    @State private var listeningTimer = SettingsStore.shared.listeningTimer
     @ObservedObject private var shortcuts = ShortcutsStore.shared
     @ObservedObject private var loc = LocalizationStore.shared
 
@@ -349,6 +350,17 @@ private struct ConfigurationPanel: View {
                     }
                 }
                 RowDivider()
+                SettingRow(title: StatusMenuCopy(language: loc.language).listeningTimer,
+                           subtitle: StatusMenuCopy(language: loc.language).listeningTimerDetail) {
+                    Picker("", selection: $listeningTimer) {
+                        ForEach(ListeningTimer.allCases, id: \.self) {
+                            Text(StatusMenuCopy(language: loc.language).timerLabel($0)).tag($0)
+                        }
+                    }
+                    .settingPicker()
+                    .onChange(of: listeningTimer) { _, new in SettingsStore.shared.listeningTimer = new }
+                }
+                RowDivider()
                 SettingRow(title: StatusMenuCopy(language: loc.language).listenTo, subtitle: inputSubtitle) {
                     HStack(spacing: 8) {
                         if audioInput.isPlayback {
@@ -434,6 +446,7 @@ private struct ConfigurationPanel: View {
         .onReceive(NotificationCenter.default.publisher(for: .nuviOutputPreferencesDidChange)) { _ in
             deliveryMode = SettingsStore.shared.dictationDeliveryMode
             translationTarget = SettingsStore.shared.translationTarget
+            listeningTimer = SettingsStore.shared.listeningTimer
             audioInput = SettingsStore.shared.audioInput
         }
         .onReceive(NotificationCenter.default.publisher(for: .nuviTranscriptionConfigurationDidChange)) { _ in

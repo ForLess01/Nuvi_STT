@@ -188,6 +188,14 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.silenceDurationThreshold) }
     }
 
+    public var listeningTimer: ListeningTimer {
+        get { (defaults.object(forKey: Keys.listeningTimer) as? Int).flatMap(ListeningTimer.init) ?? .elapsed }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.listeningTimer)
+            notifyOutputPreferencesChanged()
+        }
+    }
+
     /// What dictation listens to. Stored apart for compatibility with 2.5.0: the source,
     /// the app when it is only one, and the microphone by CoreAudio device UID ("" is automatic and
     /// "default" follows the system).
@@ -296,6 +304,7 @@ public final class SettingsStore: @unchecked Sendable {
         static let hasAcknowledgedLiveMode = "nuvi.hasAcknowledgedLiveModeV2"
         static let silenceDetectionEnabled = "nuvi.silenceDetectionEnabled"
         static let silenceDurationThreshold = "nuvi.silenceDurationThreshold"
+        static let listeningTimer = "nuvi.listeningTimer"
         static let audioSource = "nuvi.audioSource"
         static let audioApp = "nuvi.audioApp"
         static let inputDeviceUID = "nuvi.inputDeviceUID"

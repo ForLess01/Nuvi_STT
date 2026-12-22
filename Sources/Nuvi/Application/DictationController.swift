@@ -257,6 +257,10 @@ public final class DictationController: ObservableObject {
     @Published public private(set) var isLiveSession = false
     /// The app being transcribed, or the system audio, when the session does not use a microphone.
     @Published public private(set) var playbackName: String?
+    /// Its bundle identifier, when it is one app.
+    @Published public private(set) var playingApp: String?
+    /// Time of the current dictation, unless the timer is off.
+    @Published public private(set) var clock: ListeningClock?
 
     private let audio: AudioCapturing
     private let audioControl: SerialAudioCaptureControl
@@ -275,6 +279,8 @@ public final class DictationController: ObservableObject {
     private let silenceDurationThreshold: () -> TimeInterval
     private let duckAudioDuringDictation: () -> Bool
     private let selectedInput: () -> AudioInputSelection
+    private let listeningTimer: () -> ListeningTimer
+    private var listeningLimit: AnyCancellable?
     private let completionScheduler: CompletionFeedbackScheduling
     private struct PrewarmOperation {
         let token: UUID
@@ -320,6 +326,9 @@ public final class DictationController: ObservableObject {
                             audioInput: @escaping () -> AudioInputSelection = {
                                 SettingsStore.shared.audioInput
                             },
+                            listeningTimer: @escaping () -> ListeningTimer = {
+                                SettingsStore.shared.listeningTimer
+                            },
                             engineConfigurationID: String? = nil) {
         self.init(
             audio: audio,
@@ -336,6 +345,7 @@ public final class DictationController: ObservableObject {
             silenceDurationThreshold: silenceDurationThreshold,
             duckAudioDuringDictation: duckAudioDuringDictation,
             audioInput: audioInput,
+            listeningTimer: listeningTimer,
             engineConfigurationID: engineConfigurationID,
             completionScheduler: LiveCompletionFeedbackScheduler()
         )
@@ -367,6 +377,9 @@ public final class DictationController: ObservableObject {
          audioInput: @escaping () -> AudioInputSelection = {
              SettingsStore.shared.audioInput
          },
+         listeningTimer: @escaping () -> ListeningTimer = {
+             SettingsStore.shared.listeningTimer
+         },
          engineConfigurationID: String?,
          completionScheduler: CompletionFeedbackScheduling) {
         self.audio = audio
@@ -385,6 +398,7 @@ public final class DictationController: ObservableObject {
         self.silenceDurationThreshold = silenceDurationThreshold
         self.duckAudioDuringDictation = duckAudioDuringDictation
         self.selectedInput = audioInput
+        self.listeningTimer = listeningTimer
         self.completionScheduler = completionScheduler
 
     }
@@ -485,6 +499,7 @@ public final class DictationController: ObservableObject {
             input: selectedInput()
         )
         playbackName = captureConfiguration.input.playbackName
+        playingApp = captureConfiguration.input.appID
 
         let isLive = deliveryMode() == .live
         if isLive {
@@ -534,6 +549,7 @@ public final class DictationController: ObservableObject {
         guard state == .listening else { return }
         NSLog("Nuvi/session: stop requested")
         cancelSilenceTimer()
+        listeningLimit = nil
         state = .transcribing
         NuviSound.stop()
         if let id = sessionID { audioControl.stop(id: id) } // stream ends after native teardown
@@ -580,6 +596,18 @@ public final class DictationController: ObservableObject {
                     NSLog("Nuvi/session: auto-stopping due to detected silence")
                     self.stop()
                 }
+            }
+        }
+    }
+
+    private func startClock(ownedBy id: UUID) {
+        let timer = listeningTimer()
+        clock = timer == .off ? nil : ListeningClock(start: Date(), limit: timer.limit)
+        listeningLimit = timer.limit.map { limit in
+            completionScheduler.schedule(after: limit) { [weak self] in
+                guard let self, self.ownsSession(id), self.state == .listening else { return }
+                NSLog("Nuvi/session: time limit reached")
+                self.stop()
             }
         }
     }
@@ -647,6 +675,7 @@ public final class DictationController: ObservableObject {
                 }
             )
             guard ownsSession(id), !Task.isCancelled else { return }
+            startClock(ownedBy: id)
             state = .listening
             NSLog("Nuvi/session: listening")
             NuviSound.start()
@@ -814,6 +843,7 @@ public final class DictationController: ObservableObject {
 
     private func clearSessionState() {
         cancelSilenceTimer()
+        listeningLimit = nil
         hasSpokenInCurrentSession = false
         cancelLiveInsertion()
         cancelCompletionFeedback()

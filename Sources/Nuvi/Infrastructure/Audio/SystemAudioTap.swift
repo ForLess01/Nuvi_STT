@@ -20,6 +20,11 @@ public enum AudioInputSelection: Hashable, Sendable {
         }
     }
 
+    var appID: String? {
+        guard case let .app(bundleID) = self else { return nil }
+        return bundleID
+    }
+
     /// How a playing source is called while Nuvi listens to it.
     var playbackName: String? {
         switch self {

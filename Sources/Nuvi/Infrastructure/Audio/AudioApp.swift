@@ -40,10 +40,10 @@ struct AudioApp: Identifiable, Equatable {
         return url(of: bundleID)?.deletingPathExtension().lastPathComponent ?? bundleID
     }
 
-    static func icon(of bundleID: String) -> NSImage? {
+    static func icon(of bundleID: String, size: CGFloat = 16) -> NSImage? {
         guard let url = url(of: bundleID),
               let icon = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage else { return nil }
-        icon.size = NSSize(width: 16, height: 16)
+        icon.size = NSSize(width: size, height: size)
         return icon
     }
 

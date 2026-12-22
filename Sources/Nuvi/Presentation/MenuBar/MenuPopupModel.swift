@@ -103,6 +103,11 @@ final class MenuPopupModel: ObservableObject {
         set { settings.translationTarget = newValue }
     }
 
+    var listeningTimer: ListeningTimer {
+        get { settings.listeningTimer }
+        set { settings.listeningTimer = newValue }
+    }
+
     var audioInput: AudioInputSelection {
         get { settings.audioInput }
         set { settings.audioInput = newValue }

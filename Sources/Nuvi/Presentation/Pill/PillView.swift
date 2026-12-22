@@ -11,7 +11,11 @@ struct PillView: View {
     var body: some View {
         HStack(spacing: 12) {
             ferrofluidCircle
-            label
+            HStack(spacing: 8) {
+                if isActive, let app = controller.playingApp { AppBadge(bundleID: app) }
+                label
+            }
+            if controller.state == .listening, let clock = controller.clock { PillClock(clock: clock) }
         }
         .padding(.leading, 10)
         .padding(.trailing, 18)
@@ -96,6 +100,13 @@ struct PillView: View {
         }
     }
 
+    private var isActive: Bool {
+        switch controller.state {
+        case .preparing, .listening, .transcribing: return true
+        case .idle, .inserted, .copied, .notice, .error: return false
+        }
+    }
+
     private var isCompleted: Bool {
         controller.state == .inserted || controller.state == .copied
     }
@@ -112,8 +123,46 @@ struct PillView: View {
 
     private var stateLabel: String {
         PillDisplayText.stateLabel(
-            for: controller.state, playbackName: controller.playbackName, language: localization.language
+            for: controller.state,
+            // The icon already says which app it is.
+            playbackName: controller.playingApp == nil ? controller.playbackName : nil,
+            language: localization.language
         )
+    }
+}
+
+/// The app being transcribed.
+private struct AppBadge: View {
+    let bundleID: String
+    @State private var icon: NSImage?
+
+    var body: some View {
+        Group {
+            if let icon { Image(nsImage: icon).resizable() } else { Color.clear }
+        }
+        .frame(width: 20, height: 20)
+        .onChange(of: bundleID, initial: true) { _, bundleID in
+            // The pill redraws with the sound; the icon is looked up once.
+            icon = AudioApp.icon(of: bundleID, size: 20)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(AudioApp.name(of: bundleID))
+    }
+}
+
+private struct PillClock: View {
+    let clock: ListeningClock
+
+    var body: some View {
+        TimelineView(.periodic(from: clock.start, by: 1)) { context in
+            Text(clock.text(at: context.date))
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(clock.isEnding(at: context.date)
+                                 ? NuviPalette.lavender : NuviPalette.softWhite.opacity(0.62))
+                // Room for "10:00": the panel is not resized every second.
+                .frame(minWidth: 34, alignment: .trailing)
+        }
     }
 }
 

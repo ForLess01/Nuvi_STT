@@ -36,6 +36,23 @@ struct StatusMenuCopy: Equatable {
     var playingOnThisMac: String { text("Playing on this Mac", "Lo que suena en esta Mac") }
     var systemAudio: String { text("System audio", "Audio del sistema") }
     var disconnectedDevice: String { text("Disconnected device", "Dispositivo desconectado") }
+    var listeningTimer: String { text("Timer", "Cronómetro") }
+    var listeningTimerDetail: String {
+        text(
+            "Shows the listening time in the pill, or counts down and ends the dictation",
+            "Muestra el tiempo de escucha en la píldora, o cuenta hacia atrás y termina el dictado"
+        )
+    }
+    func timerLabel(_ timer: ListeningTimer) -> String {
+        switch timer {
+        case .off: return text("Off", "Desactivado")
+        case .elapsed: return text("Elapsed time", "Tiempo transcurrido")
+        case .thirtySeconds: return text("Stop at 30 s", "Detener a los 30 s")
+        case .oneMinute, .twoMinutes, .fiveMinutes, .tenMinutes:
+            let minutes = timer.rawValue / 60
+            return text("Stop at \(minutes) min", minutes == 1 ? "Detener al minuto" : "Detener a los \(minutes) min")
+        }
+    }
     var lowerAudio: String { text("Lower other audio while dictating", "Bajar el resto del audio al dictar") }
     var showStatus: String { text("Show status in the menu bar", "Mostrar estado en la barra de menú") }
     var showStatusDetail: String {

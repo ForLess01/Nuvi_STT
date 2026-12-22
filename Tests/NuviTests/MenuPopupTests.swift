@@ -92,6 +92,8 @@ final class MenuPopupTests: XCTestCase {
         model.translationTarget = .englishUK
         model.ducksAudio = false
         model.audioInput = .device(uid: "usb-mic")
+        XCTAssertEqual(model.listeningTimer, .elapsed)
+        model.listeningTimer = .fiveMinutes
         model.showsPill = false
         model.showsMenuBarStatus = false
         model.pillPosition = .bottomCenter
@@ -99,6 +101,7 @@ final class MenuPopupTests: XCTestCase {
         XCTAssertEqual(settings.translationTarget, .englishUK)
         XCTAssertFalse(settings.duckAudioDuringDictation)
         XCTAssertEqual(settings.audioInput, .device(uid: "usb-mic"))
+        XCTAssertEqual(settings.listeningTimer, .fiveMinutes)
         XCTAssertFalse(settings.showPill)
         XCTAssertFalse(settings.showMenuBarStatus)
         XCTAssertEqual(settings.pillPosition, .bottomCenter)

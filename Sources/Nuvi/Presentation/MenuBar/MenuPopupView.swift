@@ -195,6 +195,14 @@ private struct QuickSettingsPage: View {
                     .frame(maxWidth: 220, alignment: .trailing)
             }
             .help(copy.listenToDetail)
+            row(copy.listeningTimer) {
+                Picker(copy.listeningTimer, selection: $model.listeningTimer) {
+                    ForEach(ListeningTimer.allCases, id: \.self) { Text(copy.timerLabel($0)).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            .help(copy.listeningTimerDetail)
             toggle(copy.lowerAudio, $model.ducksAudio)
                 .disabled(model.audioInput.isPlayback)
                 .opacity(model.audioInput.isPlayback ? 0.4 : 1)

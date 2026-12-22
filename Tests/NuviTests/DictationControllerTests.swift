@@ -124,6 +124,63 @@ final class DictationControllerTests: XCTestCase {
         controller.cancel()
     }
 
+    private func makeTimedController(
+        _ timer: ListeningTimer, scheduler: ManualCompletionFeedbackScheduler,
+        input: AudioInputSelection = .automatic
+    ) -> DictationController {
+        DictationController(audio: FakeAudioCapture(), engine: FakeEngine(), history: HistoryStore(),
+                            vocabulary: VocabularyStore(), modes: ModesStore(), textInjector: FakeTextInjector(),
+                            audioInput: { input }, listeningTimer: { timer },
+                            engineConfigurationID: nil, completionScheduler: scheduler)
+    }
+
+    func testTheTimeLimitEndsTheDictationAndDeliversIt() async {
+        let scheduler = ManualCompletionFeedbackScheduler()
+        let controller = makeTimedController(.oneMinute, scheduler: scheduler)
+        controller.start()
+        await waitUntil { controller.state == .listening }
+        XCTAssertEqual(scheduler.scheduledDelays, [60])
+        XCTAssertEqual(controller.clock?.limit, 60)
+        scheduler.firePending()
+        XCTAssertEqual(controller.state, .transcribing, "It stops as if the user had stopped it")
+        controller.cancel()
+    }
+
+    func testStoppingEarlyDropsTheTimeLimit() async {
+        let scheduler = ManualCompletionFeedbackScheduler()
+        let controller = makeTimedController(.oneMinute, scheduler: scheduler)
+        controller.start()
+        await waitUntil { controller.state == .listening }
+        controller.stop()
+        XCTAssertTrue(scheduler.allScheduledWorkWasCancelled)
+        controller.cancel()
+    }
+
+    func testTheTimerCanShowTimeWithoutLimitOrBeOff() async {
+        for (timer, shows) in [(ListeningTimer.elapsed, true), (.off, false)] {
+            let scheduler = ManualCompletionFeedbackScheduler()
+            let controller = makeTimedController(timer, scheduler: scheduler, input: .app(bundleID: "com.spotify.client"))
+            controller.start()
+            await waitUntil { controller.state == .listening }
+            XCTAssertEqual(controller.clock != nil, shows)
+            XCTAssertNil(controller.clock?.limit)
+            XCTAssertTrue(scheduler.scheduledDelays.isEmpty)
+            XCTAssertEqual(controller.playingApp, "com.spotify.client")
+            controller.cancel()
+        }
+    }
+
+    func testTheClockCountsUpOrDown() {
+        let start = Date(timeIntervalSince1970: 0)
+        func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+        let elapsed = ListeningClock(start: start, limit: nil), limited = ListeningClock(start: start, limit: 120)
+        XCTAssertEqual([0, 9, 75, 600].map { elapsed.text(at: at($0)) }, ["0:00", "0:09", "1:15", "10:00"])
+        XCTAssertEqual([0.0, 0.96, 1, 119, 121].map { limited.text(at: at($0)) }, ["2:00", "1:59", "1:59", "0:01", "0:00"])
+        XCTAssertFalse(limited.isEnding(at: at(100)))
+        XCTAssertTrue(limited.isEnding(at: at(111)))
+        XCTAssertFalse(elapsed.isEnding(at: at(1)))
+    }
+
     func testEmptyTranscriptShowsCodedNoticeInsteadOfSilence() async throws {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
