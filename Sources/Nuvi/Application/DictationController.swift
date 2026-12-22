@@ -49,19 +49,24 @@ public struct PassthroughTextTranslator: TextTranslating {
     }
 }
 
-/// Turns engine-specific LIVE hypotheses into one monotonic document.
+/// Turns engine-specific results into one monotonic document.
 ///
-/// Streaming engines do not share one result contract: some revise the whole
-/// transcript, while others finalize one utterance at a silence boundary and
-/// restart the next hypothesis from an empty string. Keeping committed and
-/// provisional text separate prevents a restarted hypothesis from deleting
-/// everything that was already inserted into the target editor.
+/// Segment engines settle consecutive stretches of audio, so their finals are
+/// appended verbatim. Session engines re-describe the whole dictation, so their
+/// final replaces every hypothesis. Only session partials are compared as text:
+/// a rolling window restarts mid-document and has to be merged by overlap.
 struct LiveTranscriptAssembler: Equatable {
+    let scope: TranscriptionResultScope
     var protectsUnfinalizedSegments = true
     private(set) var committed = ""
     private(set) var provisional = ""
 
-    var text: String { Self.join(committed, provisional) }
+    var text: String {
+        switch scope {
+        case .segment: return Self.append(provisional, to: committed)
+        case .session: return Self.join(committed, provisional)
+        }
+    }
 
     mutating func consume(_ event: TranscriptionEvent) -> String? {
         let before = text
@@ -81,6 +86,14 @@ struct LiveTranscriptAssembler: Equatable {
         // They are not an instruction to erase the current LIVE document.
         guard !incoming.isEmpty else { return }
 
+        if scope == .segment {
+            // Volatile partials sometimes briefly contract to an older prefix
+            // during silence. Do not let a non-final contraction delete text.
+            if protectsUnfinalizedSegments, provisional.hasPrefix(incoming) { return }
+            provisional = incoming
+            return
+        }
+
         if !committed.isEmpty,
            let remainder = Self.remainder(of: incoming, after: committed) {
             // Cumulative engine: it repeated the protected prefix and revised
@@ -94,43 +107,14 @@ struct LiveTranscriptAssembler: Equatable {
     }
 
     private mutating func consumeFinal(_ incoming: String) {
+        // An empty final carries no correction; keep the tail already inserted.
         guard !incoming.isEmpty else { return }
 
-        if committed.isEmpty {
-            // A final result is authoritative for the current utterance, even
-            // when it corrects the first word and shares no literal prefix with
-            // the last volatile hypothesis.
-            committed = incoming
-            provisional = ""
-            return
+        switch scope {
+        case .segment: committed = Self.append(incoming, to: committed)
+        case .session: committed = incoming
         }
-
-        if let remainder = Self.remainder(of: incoming, after: committed) {
-            // Some engines publish the complete document as their final event.
-            // Preserve an already inserted tail when an empty final arrives
-            // after silence instead of visibly rolling the editor backwards.
-            guard !remainder.isEmpty else { return }
-            committed = Self.join(committed, remainder)
-            provisional = ""
-            return
-        }
-
-        if !provisional.isEmpty {
-            if Self.isAggregateRevision(text, incoming) {
-                // Full-session final pass (Whisper/Parakeet): replace the
-                // assembled hypotheses with the authoritative aggregate.
-                committed = incoming
-            } else {
-                // Segment final (SpeechAnalyzer): replace only its volatile
-                // hypothesis, then protect the segment across the next pause.
-                committed = Self.join(committed, incoming)
-            }
-            provisional = ""
-            return
-        }
-
-        // A settled segment may arrive without any preceding volatile result.
-        committed = Self.join(committed, incoming)
+        provisional = ""
     }
 
     private mutating func reconcilePartial(with incoming: String) {
@@ -173,30 +157,28 @@ struct LiveTranscriptAssembler: Equatable {
         return common >= required
     }
 
-    private static func isAggregateRevision(_ previous: String, _ incoming: String) -> Bool {
-        if isRevision(previous, incoming) { return true }
-
-        let lhs = normalizedWords(previous)
-        let rhs = normalizedWords(incoming)
-        let limit = min(lhs.count, rhs.count)
-        guard limit >= 3 else { return false }
-
-        // Full-session decoders often add punctuation near the beginning, so
-        // their literal character prefix can be short even though the settled
-        // result clearly revises the same document.
-        var commonPrefix = 0
-        while commonPrefix < limit, lhs[commonPrefix] == rhs[commonPrefix] {
-            commonPrefix += 1
-        }
-        return commonPrefix >= 3 && rhs.count * 2 >= lhs.count
-    }
-
     private static func remainder(of aggregate: String, after prefix: String) -> String? {
         guard aggregate.hasPrefix(prefix) else { return nil }
-        return cleaned(String(aggregate.dropFirst(prefix.count)))
+        let tail = aggregate.dropFirst(prefix.count)
+        // "No" is not a settled prefix of "Nosotros": never split a word.
+        if let last = prefix.last, let next = tail.first,
+           last.isLetter || last.isNumber, next.isLetter || next.isNumber { return nil }
+        return cleaned(String(tail))
     }
 
-    static func join(_ left: String, _ right: String) -> String {
+    /// Concatenates settled text without dropping any of it.
+    private static func append(_ right: String, to left: String) -> String {
+        guard !left.isEmpty else { return right }
+        guard !right.isEmpty else { return left }
+        let punctuation = CharacterSet(charactersIn: ",.!?;:)]}")
+        if let first = right.unicodeScalars.first, punctuation.contains(first) {
+            return left + right
+        }
+        return left + " " + right
+    }
+
+    /// Merges rolling-window hypotheses, whose boundaries may repeat words.
+    private static func join(_ left: String, _ right: String) -> String {
         let left = cleaned(left)
         let right = cleaned(right)
         guard !left.isEmpty else { return right }
@@ -222,21 +204,11 @@ struct LiveTranscriptAssembler: Equatable {
             return (leftWords + rightWords.dropFirst(overlap)).joined(separator: " ")
         }
 
-        let punctuation = CharacterSet(charactersIn: ",.!?;:)]}")
-        if let first = right.unicodeScalars.first, punctuation.contains(first) {
-            return left + right
-        }
-        return left + " " + right
+        return append(right, to: left)
     }
 
     private static func normalizedWord(_ word: String) -> String {
         word.lowercased().trimmingCharacters(in: .punctuationCharacters)
-    }
-
-    private static func normalizedWords(_ value: String) -> [String] {
-        value.split(whereSeparator: \.isWhitespace)
-            .map { normalizedWord(String($0)) }
-            .filter { !$0.isEmpty }
     }
 
     private static func cleaned(_ value: String) -> String {
@@ -669,7 +641,10 @@ public final class DictationController: ObservableObject {
                 performStop()
             }
 
-            var liveTranscript = LiveTranscriptAssembler(protectsUnfinalizedSegments: isLive)
+            var liveTranscript = LiveTranscriptAssembler(
+                scope: engine.resultScope,
+                protectsUnfinalizedSegments: isLive
+            )
             for try await event in engine.transcribe(buffers, reportingPartials: isLive) {
                 guard ownsSession(id), !Task.isCancelled else { return }
                 guard let assembled = liveTranscript.consume(event) else { continue }

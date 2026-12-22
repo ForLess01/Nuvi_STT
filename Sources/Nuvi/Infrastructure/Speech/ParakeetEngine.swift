@@ -16,6 +16,7 @@ import CoreML
 /// on stop, emitting a single final result.
 public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
     public let identifier = "parakeet"
+    public let resultScope = TranscriptionResultScope.session
 
     /// Explicit Parakeet model id. If not provided, falls back dynamically to the
     /// model selected in SettingsStore.

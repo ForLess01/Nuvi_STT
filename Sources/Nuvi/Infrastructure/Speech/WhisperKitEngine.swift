@@ -71,6 +71,7 @@ internal struct RollingAudioWindow {
 
 public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
     public let identifier = "whisperkit"
+    public let resultScope = TranscriptionResultScope.session
 
     /// Explicit WhisperKit model variant. If not provided, falls back dynamically
     /// to the model selected in SettingsStore.

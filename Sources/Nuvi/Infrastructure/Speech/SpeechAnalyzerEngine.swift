@@ -9,6 +9,7 @@ import Speech
 /// This is the default Nuvi ships with.
 public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendable {
     public let identifier = "speech-analyzer"
+    public let resultScope = TranscriptionResultScope.segment
 
     /// Preparation dependencies keep the system Speech APIs in one live
     /// adapter while allowing deterministic tests for authorization and asset

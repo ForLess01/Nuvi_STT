@@ -77,6 +77,25 @@ final class LiveEngineSupportTests: XCTestCase {
         )
     }
 
+    func testAdaptersDeclareWhatTheirResultsCover() {
+        XCTAssertEqual(SpeechAnalyzerEngine().resultScope, .segment)
+        XCTAssertEqual(WhisperKitEngine().resultScope, .session)
+        XCTAssertEqual(ParakeetEngine().resultScope, .session)
+    }
+
+    func testHybridReportsTheResultScopeOfItsActiveEngine() async throws {
+        let fallback = LiveRequestSpy(identifier: "fallback", resultScope: .session)
+        for (prepareError, expected) in [(nil, .segment), (ProbeError.unavailable, .session)]
+            as [(Error?, TranscriptionResultScope)] {
+            let hybrid = HybridTranscriptionEngine(
+                primary: LiveRequestSpy(identifier: "primary", prepareError: prepareError),
+                fallback: fallback
+            )
+            try await hybrid.prepare(locale: Locale(identifier: "es-419"))
+            XCTAssertEqual(hybrid.resultScope, expected)
+        }
+    }
+
     func testHybridForwardsLivePartialRequestToPreparedFallback() async throws {
         let primary = LiveRequestSpy(identifier: "primary", prepareError: ProbeError.unavailable)
         let fallback = LiveRequestSpy(identifier: "fallback")
@@ -98,11 +117,17 @@ private enum ProbeError: Error {
 
 private final class LiveRequestSpy: TranscriptionEngine, @unchecked Sendable {
     let identifier: String
+    let resultScope: TranscriptionResultScope
     let prepareError: Error?
     var reportingPartialsRequests: [Bool] = []
 
-    init(identifier: String, prepareError: Error? = nil) {
+    init(
+        identifier: String,
+        resultScope: TranscriptionResultScope = .segment,
+        prepareError: Error? = nil
+    ) {
         self.identifier = identifier
+        self.resultScope = resultScope
         self.prepareError = prepareError
     }
 

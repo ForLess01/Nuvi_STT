@@ -100,6 +100,16 @@ Speech adapters are `SpeechAnalyzerEngine`, `WhisperKitEngine`,
 SpeechAnalyzer; Auto selects the hybrid adapter. `AudioCaptureService` is a
 concrete infrastructure service, not a domain transcription port.
 
+Every adapter must declare a `resultScope`, because the text alone cannot tell a
+repeated word from a re-sent one:
+
+| Scope | Adapters | How results are assembled |
+| --- | --- | --- |
+| `segment` | SpeechAnalyzer | Finals cover consecutive audio and are appended without deduplication. Partials revise only the segment in progress. |
+| `session` | WhisperKit, Parakeet | The final replaces every earlier hypothesis. LIVE partials are merged by word overlap. |
+
+Auto reports the scope of whichever engine `prepare` activated.
+
 ### Audio ownership
 
 Native capture control is serialized off the main actor. Each PTT session owns
