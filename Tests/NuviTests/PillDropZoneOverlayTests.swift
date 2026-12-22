@@ -169,6 +169,7 @@ final class PillDropZoneOverlayTests: XCTestCase {
 
     func testPresetHighlightingTransitions() {
         let overlay = PillDropZoneOverlay()
+        defer { overlay.hide(animated: false) } // it is a real window on the screen
         overlay.show(
             on: standardScreen,
             contentSize: testContentSize,
@@ -235,6 +236,7 @@ final class PillDropZoneOverlayTests: XCTestCase {
 
     func testAll17PresetsAreRepresentedInOverlay() {
         let overlay = PillDropZoneOverlay()
+        defer { overlay.hide(animated: false) } // it is a real window on the screen
         overlay.show(
             on: standardScreen,
             contentSize: testContentSize,
