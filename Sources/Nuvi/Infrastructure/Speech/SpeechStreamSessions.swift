@@ -77,30 +77,23 @@ enum SpeechStreamSessions {
         }
     }
 
-    /// What to report before the final result.
-    enum Hypotheses: Sendable {
-        case none
-        /// Everything heard so far; the last words may still change.
-        case latest
-        /// Only words that will not change until the final result.
-        case settledWords
-    }
-
-    /// For batch models fast enough to decode the last seconds again twice per second.
-    /// The recording is split at pauses, so a hypothesis costs the same however long the
-    /// dictation is. A recording that reaches the limit ends there and is delivered.
+    /// For batch models with a short window that decode it much faster than it lasts.
+    ///
+    /// The recording is transcribed while it arrives, one segment at a time, and only the
+    /// segment being heard is kept. So it may last for hours, and the end is ready as soon
+    /// as the last seconds are. Each segment ends where a sentence does, and what follows
+    /// is decoded again with the next one: joining overlapping windows loses sentences.
     static func incremental(
         audio: AsyncStream<AVAudioPCMBuffer>,
-        hypotheses: Hypotheses,
+        reportingPartials: Bool,
         minimumSamples: Int = 16_000,
         cadence: Int = 8_000,
-        segmentSamples: Int = 12 * 16_000,
-        maximumSamples: Int = 16_000 * 10 * 60,
-        decode: @escaping @Sendable ([Float]) async throws -> String
+        segmentSamples: Int = 14 * 16_000,
+        decode: @escaping @Sendable ([Float]) async throws -> [HeardWord]
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
-                let intake = SegmentedIntake(maximumSamples: maximumSamples)
+                let intake = SegmentedIntake()
                 // A busy decoder keeps only one pending refresh.
                 let (refreshes, refresh) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
                 let producer = Task {
@@ -108,43 +101,62 @@ enum SpeechStreamSessions {
                     var next = minimumSamples
                     for await buffer in audio {
                         try Task.checkCancellation()
-                        guard let count = await intake.append(buffer) else { return }
-                        if hypotheses != .none, count >= next {
-                            refresh.yield(())
-                            next = count + cadence
-                        }
+                        let count = await intake.append(buffer)
+                        guard count >= next else { continue }
+                        refresh.yield(())
+                        next = count + cadence
                     }
                 }
                 do {
                     try await withTaskCancellationHandler {
                         try await withCleanup(operation: {
-                            var past = ""
+                            var transcript = SegmentedTranscript()
                             var settled = SettledWords()
                             for await _ in refreshes {
                                 try Task.checkCancellation()
-                                guard let segment = await intake.segmentWithNews(minimum: minimumSamples) else { continue }
-                                // A failed preview must not cost the dictation.
-                                guard let present = try? await decode(segment) else { continue }
-                                let text = joined(past, present)
-                                switch hypotheses {
-                                case .none: break
-                                case .latest: if !text.isEmpty { continuation.yield(.partial(text)) }
-                                case .settledWords:
-                                    if let text = settled.update(with: text) { continuation.yield(.partial(text)) }
+                                let text: String
+                                // A segment that fails is kept, and tried again with the next refresh.
+                                if let segment = await intake.segment(of: segmentSamples) {
+                                    guard let words = try? await decode(segment) else { continue }
+                                    text = transcript.text(with: words)
+                                    await intake.drop(transcript.close(words, in: segment, keeping: minimumSamples))
+                                } else if reportingPartials,
+                                          let segment = await intake.segmentWithNews(minimum: minimumSamples) {
+                                    guard let words = try? await decode(segment) else { continue }
+                                    text = transcript.text(with: words)
+                                } else { continue }
+                                if reportingPartials, let text = settled.update(with: text) {
+                                    continuation.yield(.partial(text))
                                 }
-                                guard segment.count >= segmentSamples else { continue }
-                                let end = pause(in: segment, keeping: minimumSamples)
-                                guard let head = try? await decode(Array(segment[..<end])) else { continue }
-                                past = joined(past, head)
-                                await intake.closeSegment(after: end)
                             }
                             try await producer.value
+                            guard await intake.hasReceivedAudio else { throw NuviError.noAudioReceived }
+
+                            var failure: Error?
+                            var text = ""
+                            var isFinished = false
+                            while !isFinished {
+                                try Task.checkCancellation()
+                                let full = await intake.segment(of: segmentSamples)
+                                let segment: [Float]
+                                if let full { segment = full } else { segment = await intake.pending }
+                                var words: [HeardWord] = []
+                                do { words = try await decodeTwice(segment, with: decode) } catch {
+                                    try Task.checkCancellation()
+                                    // The rest of a long recording is worth more than an error.
+                                    NSLog("Nuvi/speech: a segment could not be transcribed: \(error)")
+                                    failure = error
+                                }
+                                if full != nil {
+                                    await intake.drop(transcript.close(words, in: segment, keeping: minimumSamples))
+                                } else {
+                                    text = transcript.text(with: words)
+                                    isFinished = true
+                                }
+                            }
+                            if text.isEmpty, let failure { throw failure }
                             try Task.checkCancellation()
-                            let samples = await intake.samples
-                            guard !samples.isEmpty else { throw NuviError.noAudioReceived }
-                            let final = try await decode(samples)
-                            try Task.checkCancellation()
-                            continuation.yield(.final(final))
+                            continuation.yield(.final(text))
                         }, cleanup: {
                             producer.cancel()
                             _ = await producer.result
@@ -161,19 +173,79 @@ enum SpeechStreamSessions {
         }
     }
 
-    private static func joined(_ left: String, _ right: String) -> String {
-        [left, right].filter { !$0.isEmpty }.joined(separator: " ")
+    private static func decodeTwice(
+        _ samples: [Float], with decode: @Sendable ([Float]) async throws -> [HeardWord]
+    ) async throws -> [HeardWord] {
+        guard !samples.isEmpty else { return [] }
+        do { return try await decode(samples) } catch {
+            try Task.checkCancellation()
+            return try await decode(samples)
+        }
     }
 
-    /// The quietest moment in the second half, so that no word is cut in two.
-    static func pause(in samples: [Float], keeping tail: Int, window: Int = 1_600) -> Int {
-        let last = samples.count - tail - window
-        var best = (end: max(samples.count / 2, 1), energy: Float.infinity)
-        for start in stride(from: samples.count / 2, through: last, by: max(1, window / 2)) {
+    /// The quietest moment between two samples, so that no word is cut in two.
+    static func pause(in samples: [Float], from first: Int, to last: Int, window: Int = 1_280) -> Int {
+        let lowest = max(0, first - window / 2), highest = min(samples.count, last + window / 2) - window
+        guard lowest <= highest else { return min(max(1, (first + last) / 2), samples.count) }
+        var best = (center: 0, energy: Float.infinity)
+        for start in stride(from: lowest, through: highest, by: max(1, window / 8)) {
             let energy = samples[start..<(start + window)].reduce(0) { $0 + $1 * $1 }
             if energy < best.energy { best = (start + window / 2, energy) }
         }
-        return best.end
+        return max(1, best.center)
+    }
+}
+
+/// A word and where it is heard, in samples from the start of the audio that was decoded.
+struct HeardWord: Equatable, Sendable {
+    var text: String
+    let start: Int
+    let end: Int
+
+    fileprivate var endsSentence: Bool { text.last.map { ".?!…".contains($0) } ?? false }
+    fileprivate var endsClause: Bool { text.last.map { ",;:".contains($0) } ?? false }
+    fileprivate var bare: String { text.lowercased().trimmingCharacters(in: .punctuationCharacters) }
+}
+
+/// The text of the segments that are closed, and how the next one joins it.
+struct SegmentedTranscript {
+    private var closed: [String] = []
+    /// How the first word of the next segment is written when it does not start a sentence.
+    private var continuation: HeardWord?
+
+    /// The whole text, with the words heard so far in the current segment.
+    func text(with words: [HeardWord]) -> String {
+        (closed + joining(words).map(\.text)).joined(separator: " ")
+    }
+
+    /// Keeps the words up to the best place to stop, and returns where that is.
+    mutating func close(_ words: [HeardWord], in samples: [Float], keeping tail: Int) -> Int {
+        let words = joining(words)
+        guard !words.isEmpty else { return max(1, samples.count - tail) }
+
+        // The last word may be incomplete, and a very early stop would repeat work.
+        let places = words.indices.dropLast().filter {
+            words[$0 + 1].start >= samples.count / 4 && words[$0 + 1].start <= samples.count - tail
+        }
+        let place = places.last { words[$0].endsSentence }
+            ?? places.last { words[$0].endsClause }
+            ?? places.max { words[$0 + 1].start - words[$0].end < words[$1 + 1].start - words[$1].end }
+        guard let place else {
+            let end = SpeechStreamSessions.pause(in: samples, from: samples.count / 2, to: max(samples.count / 2, samples.count - tail))
+            closed += words.filter { $0.start < end }.map(\.text)
+            continuation = nil
+            return end
+        }
+        closed += words[...place].map(\.text)
+        continuation = words[place].endsSentence ? nil : words[place + 1]
+        return SpeechStreamSessions.pause(in: samples, from: words[place].end, to: words[place + 1].start)
+    }
+
+    /// The model starts every segment with a capital letter.
+    private func joining(_ words: [HeardWord]) -> [HeardWord] {
+        guard let continuation, var first = words.first, first.bare == continuation.bare else { return words }
+        first.text = continuation.text
+        return [first] + words.dropFirst()
     }
 }
 
@@ -197,43 +269,50 @@ struct SettledWords {
     }
 }
 
-/// Keeps the whole recording and where the segment still being heard starts.
+/// Keeps the audio that is not in a closed segment yet.
 private actor SegmentedIntake {
-    /// About -50 dBFS: below it there is nothing new to decode.
-    private static let silence: Float = 0.003
+    /// About -66 dBFS: below it there is nothing new to decode.
+    private static let silence: Float = 0.0005
 
-    private(set) var samples: [Float] = []
-    private var segmentStart = 0
+    private(set) var pending: [Float] = []
+    private var received = 0
     private var decoded = 0
     private var wasQuiet = false
-    private let maximumSamples: Int
     private let converter = BufferConverter(targetFormat: AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!)
 
-    init(maximumSamples: Int) { self.maximumSamples = maximumSamples }
+    var hasReceivedAudio: Bool { received > 0 }
 
-    /// The samples kept so far, or nil once the recording is full.
-    func append(_ buffer: AVAudioPCMBuffer) -> Int? {
+    /// The samples received so far.
+    func append(_ buffer: AVAudioPCMBuffer) -> Int {
         guard let converted = converter.convert(buffer),
-              let channel = converted.floatChannelData else { return samples.count }
+              let channel = converted.floatChannelData else { return received }
         let source = UnsafeBufferPointer(start: channel[0], count: Int(converted.frameLength))
-        samples.append(contentsOf: source.prefix(maximumSamples - samples.count))
-        return samples.count < maximumSamples ? samples.count : nil
+        pending.append(contentsOf: source)
+        received += source.count
+        return received
+    }
+
+    func segment(of count: Int) -> [Float]? {
+        pending.count >= count ? Array(pending.prefix(count)) : nil
     }
 
     /// The current segment, unless only silence arrived since the last two times.
     func segmentWithNews(minimum: Int) -> [Float]? {
-        guard samples.count - segmentStart >= minimum else { return nil }
-        let news = samples[decoded...]
+        guard pending.count >= minimum else { return nil }
+        let news = pending[decoded...]
         let level = (news.reduce(0) { $0 + $1 * $1 } / Float(max(1, news.count))).squareRoot()
-        decoded = samples.count
+        decoded = pending.count
         let isQuiet = level < Self.silence
         defer { wasQuiet = isQuiet }
         // The first quiet stretch still completes the last word.
-        return isQuiet && wasQuiet ? nil : Array(samples[segmentStart...])
+        return isQuiet && wasQuiet ? nil : pending
     }
 
-    func closeSegment(after count: Int) { segmentStart += count }
+    func drop(_ count: Int) {
+        pending.removeFirst(min(count, pending.count))
+        decoded = max(0, decoded - count)
+    }
 }
 
 /// Owns conversion and audio storage independently of inference. Only a rolling

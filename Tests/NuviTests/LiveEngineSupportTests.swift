@@ -1,8 +1,18 @@
 import AVFoundation
+import FluidAudio
 import XCTest
 @testable import Nuvi
 
 final class LiveEngineSupportTests: XCTestCase {
+    func testParakeetTokensBecomeWordsWithTheirPlace() {
+        let tokens = [(" Ho", 0.5), ("la", 0.6), (",", 1.5), (" ", 2.0), ("20", 2.1)].map {
+            TokenTiming(token: $0.0, tokenId: 0, startTime: $0.1, endTime: $0.1, confidence: 1)
+        }
+        XCTAssertEqual(ParakeetEngine.words(tokens), [
+            HeardWord(text: "Hola,", start: 8_000, end: 9_600), HeardWord(text: "20", start: 32_000, end: 33_600)
+        ])
+    }
+
     func testWhisperLiveWindowRemainsBoundedWhileKeepingNewestSamples() {
         var window = RollingAudioWindow(capacity: 4)
         var largestSnapshot = 0

@@ -147,7 +147,8 @@ internal final class AudioCaptureCallbackRouter: @unchecked Sendable {
 /// on the detached publisher.
 internal final class AudioCaptureSession: @unchecked Sendable {
     static let ringCapacity = 8
-    static let streamBufferCapacity = 8
+    /// Some seconds of audio, so a busy moment of the Mac does not lose any.
+    static let streamBufferCapacity = 512
 
     let lifecycle: AudioUnitLifecycle
     let format: AVAudioFormat?

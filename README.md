@@ -39,7 +39,7 @@ include speech models. Prefer a source build? See [development](docs/development
 | **Toggle or push to talk** | Dictate hands-free, or hold a shortcut and release to finish. |
 | **Audio ducking** | Smoothly lower output audio while recording and restore it on stop; enabled by default. |
 | **On-device engines** | Choose Apple SpeechAnalyzer, WhisperKit or Parakeet in the Models Library. |
-| **Words as you speak** | With Parakeet, the pill shows what it hears before the dictation ends, with the listening time or a countdown that ends it. |
+| **Long recordings** | With Parakeet, a talk, a call or a podcast is transcribed while it plays, however long it is. The pill can show the listening time, or a countdown that ends the dictation. |
 | **A visible—or quiet—interface** | Dark Liquid Glass pill and menu-bar status, with independent visibility controls. |
 | **Any audio input** | Choose any input device by its own name, or transcribe what the Mac or a single app is playing (a call, a video, a voice note) with no extra drivers. |
 | **Simulated ferrofluid** | A real fluid simulation driven by the sound itself: eight pitch bands power eight magnets that pull and stretch a pool of black liquid, a whisper as much as a song, and silence gathers it again. A second style raises magnetic spikes. |

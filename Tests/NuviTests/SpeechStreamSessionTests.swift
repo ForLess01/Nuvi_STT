@@ -88,60 +88,115 @@ final class SpeechStreamSessionTests: XCTestCase {
         }
     }
 
-    func testWordsAreReportedWhileTheAudioIsStillArriving() async throws {
+    /// A model that hears one word per sample, named after its value.
+    private static let wordPerSample: @Sendable ([Float]) async throws -> [HeardWord] = { samples in
+        samples.enumerated().map { HeardWord(text: "w\(Int($1))", start: $0, end: $0) }
+    }
+
+    private func finalText(_ output: AsyncThrowingStream<TranscriptionEvent, Error>) async throws -> String {
+        var final = ""
+        for try await event in output { if case .final(let text) = event { final = text } }
+        return final
+    }
+
+    func testLiveGetsWordsWhileTheAudioIsStillArriving() async throws {
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
         let output = SpeechStreamSessions.incremental(
-            audio: audio, hypotheses: .latest, minimumSamples: 2, cadence: 1
-        ) { "\($0.count) samples" }
+            audio: audio, reportingPartials: true, minimumSamples: 2, cadence: 1, decode: Self.wordPerSample
+        )
+        let feeder = Task {
+            for value in 1...6 { input.yield(makeBuffer(Float(value))); try await Task.sleep(for: .milliseconds(20)) }
+        }
         var events = output.makeAsyncIterator()
-        input.yield(makeBuffer(1))
-        input.yield(makeBuffer(1))
         guard case .partial(let early)? = try await events.next() else { return XCTFail("No early text") }
-        XCTAssertEqual(early, "2 samples")
-        input.yield(makeBuffer(1))
+        XCTAssertTrue(early.hasPrefix("w1 w2"), early)
+        try await feeder.value
         input.finish()
         var final = ""
         while let event = try await events.next() { if case .final(let text) = event { final = text } }
-        XCTAssertEqual(final, "3 samples", "The final text covers the whole recording")
+        XCTAssertEqual(final, "w1 w2 w3 w4 w5 w6")
     }
 
-    func testLongDictationsKeepEachHypothesisShort() async throws {
+    func testLongRecordingsKeepEveryWordAndOnlyDecodeShortSegments() async throws {
+        for pace in [0, 1] {
+            let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+            let sizes = SampleCounts()
+            let output = SpeechStreamSessions.incremental(
+                audio: audio, reportingPartials: false, minimumSamples: 2, cadence: 1, segmentSamples: 12
+            ) { samples in
+                await sizes.add(samples.count)
+                return try await Self.wordPerSample(samples)
+            }
+            let feeder = Task { [pace] in
+                for value in 1...200 {
+                    input.yield(makeBuffer(Float(value)))
+                    if pace > 0 { try await Task.sleep(for: .milliseconds(pace)) }
+                }
+                input.finish()
+            }
+            let final = try await finalText(output)
+            try await feeder.value
+            let heard = final.split(separator: " ").compactMap { Int($0.dropFirst()) }
+            XCTAssertEqual(Set(heard), Set(1...200), "Nothing is lost")
+            let longest = await sizes.values.max()
+            XCTAssertLessThanOrEqual(try XCTUnwrap(longest), 12)
+        }
+    }
+
+    func testAFailedSegmentIsTriedAgain() async throws {
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
-        let sizes = SampleCounts()
-        let output = SpeechStreamSessions.incremental(
-            audio: audio, hypotheses: .latest, minimumSamples: 2, cadence: 1, segmentSamples: 8
-        ) { samples in await sizes.add(samples.count); return "x" }
-        let consumer = Task { for try await _ in output {} }
-        for _ in 0..<60 { input.yield(makeBuffer(1)); try await Task.sleep(for: .milliseconds(2)) }
+        let attempts = SampleCounts()
+        let output = SpeechStreamSessions.incremental(audio: audio, reportingPartials: false, minimumSamples: 1) {
+            await attempts.add($0.count)
+            if await attempts.values.count == 1 { throw CleanupFailure.finish }
+            return try await Self.wordPerSample($0)
+        }
+        for value in 1...3 { input.yield(makeBuffer(Float(value))) }
         input.finish()
-        try await consumer.value
-        let counts = await sizes.values
-        XCTAssertEqual(counts.last, 60)
-        XCTAssertGreaterThan(counts.count, 10)
-        XCTAssertLessThan(try XCTUnwrap(counts.dropLast().max()), 30)
+        let final = try await finalText(output)
+        XCTAssertEqual(final, "w1 w2 w3")
     }
 
-    func testARecordingThatReachesTheLimitIsDelivered() async throws {
+    func testARecordingThatCannotBeTranscribedReportsTheError() async {
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
-        for _ in 0..<9 { input.yield(makeBuffer(1)) }
-        // The input stays open, as a microphone would.
-        var final = ""
-        for try await event in SpeechStreamSessions.incremental(
-            audio: audio, hypotheses: .none, maximumSamples: 5, decode: { "\($0.count) samples" }
-        ) { if case .final(let text) = event { final = text } }
-        XCTAssertEqual(final, "5 samples")
-    }
-
-    func testAFailedPreviewDoesNotCostTheDictation() async throws {
-        let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
-        let output = SpeechStreamSessions.incremental(
-            audio: audio, hypotheses: .latest, minimumSamples: 1, cadence: 1
-        ) { if $0.count < 3 { throw CleanupFailure.finish }; return "all" }
-        for _ in 0..<3 { input.yield(makeBuffer(1)) }
+        input.yield(makeBuffer(1))
         input.finish()
-        var final = ""
-        for try await event in output { if case .final(let text) = event { final = text } }
-        XCTAssertEqual(final, "all")
+        let output = SpeechStreamSessions.incremental(audio: audio, reportingPartials: false) { _ in
+            throw CleanupFailure.finish
+        }
+        do {
+            _ = try await finalText(output)
+            XCTFail("Expected an error")
+        } catch {}
+    }
+
+    func testASegmentEndsWithASentence() {
+        let words = [
+            HeardWord(text: "Uno,", start: 10, end: 12), HeardWord(text: "dos.", start: 40, end: 42),
+            HeardWord(text: "Tres,", start: 60, end: 62), HeardWord(text: "cuatro", start: 75, end: 76)
+        ]
+        var transcript = SegmentedTranscript()
+        let end = transcript.close(words, in: [Float](repeating: 0, count: 100), keeping: 10)
+        XCTAssertTrue((42...60).contains(end), "\(end)")
+        XCTAssertEqual(transcript.text(with: []), "Uno, dos.")
+        XCTAssertEqual(transcript.text(with: [HeardWord(text: "Tres", start: 1, end: 2)]), "Uno, dos. Tres")
+    }
+
+    func testASentenceLongerThanASegmentIsJoinedWithoutACapitalLetter() {
+        let words = [HeardWord(text: "Uno", start: 10, end: 12), HeardWord(text: "dos,", start: 40, end: 42),
+                     HeardWord(text: "tres", start: 60, end: 62), HeardWord(text: "cua", start: 95, end: 96)]
+        var transcript = SegmentedTranscript()
+        _ = transcript.close(words, in: [Float](repeating: 0, count: 100), keeping: 10)
+        XCTAssertEqual(
+            transcript.text(with: [HeardWord(text: "Tres", start: 1, end: 2), HeardWord(text: "cuatro.", start: 9, end: 10)]),
+            "Uno dos, tres cuatro."
+        )
+    }
+
+    func testSilenceIsLeftBehind() {
+        var transcript = SegmentedTranscript()
+        XCTAssertEqual(transcript.close([], in: [Float](repeating: 0, count: 100), keeping: 10), 90)
+        XCTAssertEqual(transcript.text(with: []), "")
     }
 
     func testLiveOnlyGetsWordsThatNoLongerChange() {
@@ -156,7 +211,7 @@ final class SpeechStreamSessionTests: XCTestCase {
     func testSegmentsAreSplitAtAPause() {
         var samples = [Float](repeating: 0.5, count: 100)
         for index in 70..<80 { samples[index] = 0 }
-        let end = SpeechStreamSessions.pause(in: samples, keeping: 10, window: 10)
+        let end = SpeechStreamSessions.pause(in: samples, from: 50, to: 90, window: 10)
         XCTAssertTrue((70...80).contains(end), "\(end)")
     }
 
@@ -197,15 +252,6 @@ final class SpeechStreamSessionTests: XCTestCase {
         XCTAssertEqual(count, 1)
         continuation.finish()
     }
-
-    private func makeBuffer(_ value: Float) -> sending AVAudioPCMBuffer {
-        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000,
-                                  channels: 1, interleaved: false)!
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1)!
-        buffer.frameLength = 1
-        buffer.floatChannelData![0][0] = value
-        return buffer
-    }
 }
 
 private actor BlockingSpeechDecoder {
@@ -235,4 +281,13 @@ private actor CleanupProbe {
 private actor SampleCounts {
     private(set) var values: [Int] = []
     func add(_ count: Int) { values.append(count) }
+}
+
+private func makeBuffer(_ value: Float) -> sending AVAudioPCMBuffer {
+    let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000,
+                              channels: 1, interleaved: false)!
+    let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1)!
+    buffer.frameLength = 1
+    buffer.floatChannelData![0][0] = value
+    return buffer
 }

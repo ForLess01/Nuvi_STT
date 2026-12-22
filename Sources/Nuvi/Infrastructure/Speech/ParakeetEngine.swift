@@ -11,9 +11,8 @@ import CoreML
 /// project always builds. FluidAudio owns model download and on-disk caching
 /// internally — unlike WhisperKit, there is no direct `.zip` URL to fetch.
 ///
-/// Parakeet is batch-oriented, but it decodes 15 s in little more than 100 ms. The last
-/// seconds are decoded again and again to show words as they are spoken, and the whole
-/// 16kHz mono recording once on stop for the final result.
+/// Parakeet is batch-oriented and hears 15 s at a time, but it decodes them in little more
+/// than 100 ms: the recording is transcribed in segments while it arrives.
 public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
     public let identifier = "parakeet"
     public let resultScope = TranscriptionResultScope.session
@@ -30,12 +29,8 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
     /// FluidAudio models or widening the public engine contract.
     var configuredModelID: String { selectedModelId }
 
-    /// Nothing is decoded ahead of time when there is no pill to show it.
-    private let showsPreview: @Sendable () -> Bool
-
     public init(modelId: String? = nil) {
         self.customModelId = modelId
-        showsPreview = { SettingsStore.shared.showPill }
     }
 
     static func normalizedModelID(_ modelID: String) -> String {
@@ -131,9 +126,7 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
         transcribe(audio, reportingPartials: false)
     }
 
-    /// Words are shown while they are spoken either way. Live inserts them in a document,
-    /// so it only gets words that two hypotheses in a row agree on. The final text always
-    /// comes from one pass over the whole recording.
+    /// Live gets words while they are spoken, once two hypotheses in a row agree on them.
     public func transcribe(
         _ audio: AsyncStream<AVAudioPCMBuffer>,
         reportingPartials: Bool
@@ -144,16 +137,35 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
             }
         }
         let snapshot = modelSnapshot
-        return SpeechStreamSessions.incremental(
-            audio: audio,
-            hypotheses: reportingPartials ? .settledWords : showsPreview() ? .latest : .none
-        ) { samples in
+        return SpeechStreamSessions.incremental(audio: audio, reportingPartials: reportingPartials) { samples in
             defer { withExtendedLifetime(snapshot) {} }
             // Each pass is independent, so it starts from a fresh decoder state.
             var decoderState = try TdtDecoderState()
-            let result = try await manager.transcribe(samples, decoderState: &decoderState)
-            return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let missing = ASRConstants.minimumRequiredSamples(forSampleRate: 16_000) - samples.count
+            let result = try await manager.transcribe(
+                missing > 0 ? samples + [Float](repeating: 0, count: missing) : samples,
+                decoderState: &decoderState
+            )
+            return Self.words(result.tokenTimings ?? [])
         }
+    }
+
+    /// Tokens are pieces of words; the first one of each word starts with a space.
+    static func words(_ tokens: [TokenTiming]) -> [HeardWord] {
+        var words: [HeardWord] = []
+        for token in tokens {
+            let start = Int(token.startTime * 16_000)
+            let piece = token.token.trimmingCharacters(in: .whitespaces)
+            guard !piece.isEmpty || token.token.first?.isWhitespace == true else { continue }
+            if token.token.first?.isWhitespace == true || words.isEmpty {
+                words.append(HeardWord(text: piece, start: start, end: start))
+            } else if let word = words.popLast() {
+                // Punctuation may come much later than the word it follows.
+                let isSpoken = piece.contains { $0.isLetter || $0.isNumber }
+                words.append(HeardWord(text: word.text + piece, start: word.start, end: isSpoken ? start : word.end))
+            }
+        }
+        return words.filter { !$0.text.isEmpty }
     }
 
     internal static func normalizedTranscriptionError(_ error: Error) -> Error {
