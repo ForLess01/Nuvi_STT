@@ -298,6 +298,7 @@ public final class DictationController: ObservableObject {
     private var liveInsertionStarted = false
     private var hasSpokenInCurrentSession = false
     private var hasHeardSound = false
+    private var lastSoundAt: Date?
     private var silenceStopTask: Task<Void, Never>?
 
     public convenience init(audio: AudioCapturing,
@@ -487,6 +488,7 @@ public final class DictationController: ObservableObject {
         cancelSilenceTimer()
         hasSpokenInCurrentSession = false
         hasHeardSound = false
+        lastSoundAt = nil
         NSLog("Nuvi/session: start requested")
         stopRequested = false
         transcript = ""
@@ -551,8 +553,41 @@ public final class DictationController: ObservableObject {
         cancelSilenceTimer()
         listeningLimit = nil
         state = .transcribing
+        guard let id = sessionID else { return }
+        guard isStillHearing(since: Date()) else { return endCapture(ownedBy: id) }
+        Task { [weak self] in
+            let requested = Date()
+            while let self, self.ownsSession(id), self.isStillHearing(since: requested) {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            self?.endCapture(ownedBy: id)
+        }
+    }
+
+    /// People stop while they say the last word, and the audio arrives a little later.
+    private enum Ending {
+        static let quiet: TimeInterval = 0.3
+        static let longest: TimeInterval = 0.6
+        static let soundThreshold: Float = 0.07
+    }
+
+    private func isStillHearing(since requested: Date) -> Bool {
+        guard let lastSoundAt else { return false }
+        let now = Date()
+        return now.timeIntervalSince(lastSoundAt) < Ending.quiet
+            && now.timeIntervalSince(requested) < Ending.longest
+    }
+
+    /// The sound comes after the capture, or the microphone would hear it.
+    private func endCapture(ownedBy id: UUID) {
+        guard ownsSession(id), state == .transcribing else { return }
         NuviSound.stop()
-        if let id = sessionID { audioControl.stop(id: id) } // stream ends after native teardown
+        audioControl.stop(id: id) // stream ends after native teardown
+    }
+
+    private func noteSound(level: Float, ownedBy id: UUID) {
+        guard ownsSession(id), level >= Ending.soundThreshold else { return }
+        lastSoundAt = Date()
     }
 
     /// Discard the session entirely (Esc).
@@ -659,6 +694,7 @@ public final class DictationController: ObservableObject {
                 configuration: captureConfiguration,
                 onLevel: { [weak self] level in
                     Task { @MainActor in
+                        self?.noteSound(level: level, ownedBy: id)
                         guard let self, self.ownsSession(id), self.state == .listening else { return }
                         self.level = level
                         self.processSilenceDetection(level: level, ownedBy: id)
@@ -666,6 +702,7 @@ public final class DictationController: ObservableObject {
                 },
                 onSpectrum: { [weak self] spectrum in
                     Task { @MainActor in
+                        self?.noteSound(level: spectrum.level, ownedBy: id)
                         guard let self, self.ownsSession(id), self.state == .listening else { return }
                         self.spectrum = spectrum
                         self.level = spectrum.level

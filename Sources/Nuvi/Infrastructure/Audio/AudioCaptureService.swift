@@ -442,12 +442,10 @@ internal final class AudioCaptureSession: @unchecked Sendable {
             }
 
             if streamTerminated.load(ordering: .acquiring) || ring.isClosed {
-                // `publish` releases every chunk even after stream cancellation;
-                // the loop only exits once all currently visible slots are
-                // consumed, preserving close/drain ordering.
-                while let chunk = ring.pop() {
-                    ring.release(chunk)
-                }
+                // Audio may have arrived between the last pop and the close: it is
+                // the end of the last word. `publish` releases every chunk even
+                // after stream cancellation.
+                drainPublishedChunks()
                 return
             }
 

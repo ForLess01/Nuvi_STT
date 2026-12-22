@@ -170,6 +170,45 @@ final class DictationControllerTests: XCTestCase {
         }
     }
 
+    private func makeListeningController(_ audio: FakeAudioCapture) async -> DictationController {
+        let controller = DictationController(audio: audio, engine: FakeEngine(), history: HistoryStore(),
+                                             vocabulary: VocabularyStore(), modes: ModesStore(),
+                                             textInjector: FakeTextInjector(), listeningTimer: { .off })
+        controller.start()
+        await waitUntil { controller.state == .listening }
+        return controller
+    }
+
+    /// People press stop while they finish the last word.
+    func testStoppingWhileSomeoneSpeaksWaitsForTheLastWord() async {
+        let audio = FakeAudioCapture()
+        let controller = await makeListeningController(audio)
+        audio.onLevel?(0.4)
+        await waitUntil { controller.level == 0.4 }
+        controller.stop()
+        XCTAssertEqual(controller.state, .transcribing, "The pill answers at once")
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(audio.controlEvents.contains("stop"), "Still hearing the end of the word")
+        let requested = Date()
+        while !audio.controlEvents.contains("stop"), Date().timeIntervalSince(requested) < 2 {
+            audio.onLevel?(0.4) // music never goes quiet
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(audio.controlEvents.contains("stop"))
+        XCTAssertLessThan(Date().timeIntervalSince(requested), 1)
+        controller.cancel()
+    }
+
+    func testStoppingInSilenceDoesNotWait() async {
+        let audio = FakeAudioCapture()
+        let controller = await makeListeningController(audio)
+        audio.onLevel?(0.01)
+        controller.stop()
+        await waitUntil { audio.controlEvents.contains("stop") }
+        XCTAssertTrue(audio.controlEvents.contains("stop"))
+        controller.cancel()
+    }
+
     func testTheClockCountsUpOrDown() {
         let start = Date(timeIntervalSince1970: 0)
         func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }

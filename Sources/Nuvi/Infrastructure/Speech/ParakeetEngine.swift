@@ -141,10 +141,10 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
             defer { withExtendedLifetime(snapshot) {} }
             // Each pass is independent, so it starts from a fresh decoder state.
             var decoderState = try TdtDecoderState()
-            let missing = ASRConstants.minimumRequiredSamples(forSampleRate: 16_000) - samples.count
+            // The model often misses or changes the last word when the audio ends with it.
+            let silence = min(16_000, max(0, ASRConstants.maxModelSamples - samples.count))
             let result = try await manager.transcribe(
-                missing > 0 ? samples + [Float](repeating: 0, count: missing) : samples,
-                decoderState: &decoderState
+                samples + [Float](repeating: 0, count: silence), decoderState: &decoderState
             )
             return Self.words(result.tokenTimings ?? [])
         }
