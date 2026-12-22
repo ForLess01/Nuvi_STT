@@ -582,7 +582,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     private let duckingStrategy: AudioDuckingStrategy
     private let outputDucker: OutputAudioDucker?
     private var activeOutputDucking = false
-    private let openSystemAudio: () throws -> SystemAudioInput
+    private let openSystemAudio: (AudioInputSelection) throws -> SystemAudioInput
     private var systemAudio: SystemAudioInput?
     private let controlLock = NSRecursiveLock()
     private var activeDiagnostics: AudioCaptureDiagnostics?
@@ -598,7 +598,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride = nil
         duckingStrategy = .smoothOutputVolume
         outputDucker = OutputAudioDucker.shared
-        openSystemAudio = { try SystemAudioTap() }
+        openSystemAudio = { try SystemAudioTap($0) }
     }
 
     // Internal seam for lifecycle tests; production construction uses the
@@ -608,7 +608,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride = nil
         duckingStrategy = .voiceProcessingIO
         outputDucker = nil
-        openSystemAudio = { try SystemAudioTap() }
+        openSystemAudio = { try SystemAudioTap($0) }
         self.activeSession = activeSession
     }
 
@@ -618,7 +618,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride: AudioDeviceID? = nil,
         duckingStrategy: AudioDuckingStrategy = .voiceProcessingIO,
         outputDucker: OutputAudioDucker? = nil,
-        openSystemAudio: @escaping () throws -> SystemAudioInput = { try SystemAudioTap() }
+        openSystemAudio: @escaping (AudioInputSelection) throws -> SystemAudioInput = { try SystemAudioTap($0) }
     ) {
         self.openSystemAudio = openSystemAudio
         self.backendFactory = backendFactory
@@ -635,8 +635,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     }
 
     public func requestPermission(for input: AudioInputSelection) async -> Bool {
-        // The system sound has a permission of its own, asked when the tap opens.
-        if input == .systemAudio { return true }
+        // The system audio has a permission of its own, asked when the tap opens.
+        if input.isPlayback { return true }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             return true
@@ -655,7 +655,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         stopLocked()
 
         // Turning down the sound that is being transcribed would defeat the purpose.
-        let listensToSystem = configuration.input == .systemAudio
+        let listensToSystem = configuration.input.isPlayback
         let configuration = AudioCaptureConfiguration(
             duckOtherAudio: configuration.duckOtherAudio && !listensToSystem, input: configuration.input
         )
@@ -667,7 +667,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         do {
             let selection: (id: AudioDeviceID, uid: String?)
             if listensToSystem {
-                let input = try openSystemAudio()
+                let input = try openSystemAudio(configuration.input)
                 systemAudio = input
                 selection = (input.deviceID, nil)
                 NSLog("Nuvi/audio: input=system audio (id=\(input.deviceID))")
@@ -747,7 +747,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
 
     /// Only a microphone can be held by another app.
     private func captureFailure(_ reason: String, input: AudioInputSelection) -> AudioCaptureError {
-        input == .systemAudio ? SystemAudioTap.unavailable(reason) : .microphoneInUse
+        input.isPlayback ? SystemAudioTap.unavailable(reason) : .microphoneInUse
     }
 
     public func stop() {
@@ -854,7 +854,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
             }
             NSLog("Nuvi/audio: input=system default (id=\(device))")
             return (device, nil)
-        case .systemAudio:
+        case .systemAudio, .app:
             throw SystemAudioTap.unavailable("no input device")
         case let .device(uid):
             if let device = AudioInputDevice.deviceID(forUID: uid) {

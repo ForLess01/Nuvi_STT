@@ -196,8 +196,8 @@ private struct QuickSettingsPage: View {
             }
             .help(copy.listenToDetail)
             toggle(copy.lowerAudio, $model.ducksAudio)
-                .disabled(model.audioInput == .systemAudio)
-                .opacity(model.audioInput == .systemAudio ? 0.4 : 1)
+                .disabled(model.audioInput.isPlayback)
+                .opacity(model.audioInput.isPlayback ? 0.4 : 1)
             toggle(copy.showPill, $model.showsPill)
             row(copy.pillPosition) {
                 PillPositionPicker(selection: $model.pillPosition)

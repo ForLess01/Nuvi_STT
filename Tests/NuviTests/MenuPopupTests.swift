@@ -177,15 +177,6 @@ final class MenuPopupTests: XCTestCase {
         XCTAssertEqual(secondary.minX, -1_432)
     }
 
-    /// A headset is an input and an output with the same name.
-    func testSoundOfAHeadsetIsNotConfusedWithItsMicrophone() {
-        for (language, expected) in [(AppLanguage.english, "Sound from WH-1000XM4"), (.spanish, "Sonido de WH-1000XM4")] {
-            let copy = StatusMenuCopy(language: language)
-            XCTAssertEqual(copy.soundFrom("WH-1000XM4"), expected)
-            XCTAssertEqual(copy.soundFrom(nil), copy.systemSound)
-        }
-    }
-
     func testPopupNeverActivatesNuviAndHostsItsViewInAContainer() {
         let controller = MenuPopupController(model: makeModel())
 

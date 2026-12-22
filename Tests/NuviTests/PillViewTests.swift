@@ -78,12 +78,12 @@ final class PillViewTests: XCTestCase {
     }
 
     /// Otherwise someone could speak to a pill that is not using the microphone.
-    func testListeningToAnOutputNamesIt() {
+    func testListeningToAnAppNamesIt() {
         func label(_ state: DictationState, _ language: AppLanguage) -> String {
-            PillDisplayText.stateLabel(for: state, systemAudioName: "MacBook Pro Speakers", language: language)
+            PillDisplayText.stateLabel(for: state, playbackName: "Spotify", language: language)
         }
-        XCTAssertEqual(label(.listening, .english), "Listening to MacBook Pro Speakers…")
-        XCTAssertEqual(label(.listening, .spanish), "Escuchando MacBook Pro Speakers…")
+        XCTAssertEqual(label(.listening, .english), "Listening to Spotify…")
+        XCTAssertEqual(label(.listening, .spanish), "Escuchando Spotify…")
         XCTAssertEqual(label(.transcribing, .english), "Transcribing…")
     }
 }

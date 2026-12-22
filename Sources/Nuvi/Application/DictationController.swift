@@ -255,8 +255,8 @@ public final class DictationController: ObservableObject {
     @Published public private(set) var spectrum: AudioSpectrum = .zero
     @Published public private(set) var transcript: String = ""
     @Published public private(set) var isLiveSession = false
-    /// The output being transcribed, by name, when the session listens to the system sound.
-    @Published public private(set) var systemAudioName: String?
+    /// The app being transcribed, or the system audio, when the session does not use a microphone.
+    @Published public private(set) var playbackName: String?
 
     private let audio: AudioCapturing
     private let audioControl: SerialAudioCaptureControl
@@ -275,7 +275,6 @@ public final class DictationController: ObservableObject {
     private let silenceDurationThreshold: () -> TimeInterval
     private let duckAudioDuringDictation: () -> Bool
     private let selectedInput: () -> AudioInputSelection
-    private let outputName: () -> String?
     private let completionScheduler: CompletionFeedbackScheduling
     private struct PrewarmOperation {
         let token: UUID
@@ -368,9 +367,6 @@ public final class DictationController: ObservableObject {
          audioInput: @escaping () -> AudioInputSelection = {
              SettingsStore.shared.audioInput
          },
-         outputName: @escaping () -> String? = {
-             AudioInputDevice.name(of: AudioInputDevice.defaultOutputDeviceID())
-         },
          engineConfigurationID: String?,
          completionScheduler: CompletionFeedbackScheduling) {
         self.audio = audio
@@ -389,7 +385,6 @@ public final class DictationController: ObservableObject {
         self.silenceDurationThreshold = silenceDurationThreshold
         self.duckAudioDuringDictation = duckAudioDuringDictation
         self.selectedInput = audioInput
-        self.outputName = outputName
         self.completionScheduler = completionScheduler
 
     }
@@ -489,9 +484,7 @@ public final class DictationController: ObservableObject {
             duckOtherAudio: duckAudioDuringDictation(),
             input: selectedInput()
         )
-        systemAudioName = captureConfiguration.input == .systemAudio
-            ? outputName() ?? tr("system sound", "sonido del sistema")
-            : nil
+        playbackName = captureConfiguration.input.playbackName
 
         let isLive = deliveryMode() == .live
         if isLive {
@@ -690,7 +683,7 @@ public final class DictationController: ObservableObject {
             reset(ownedBy: id)
         } catch {
             let failure = Self.describe(error)
-            fail(failure == .noAudioReceived && systemAudioName != nil ? .systemAudioSilent : failure, ownedBy: id)
+            fail(failure == .noAudioReceived && playbackName != nil ? .systemAudioSilent : failure, ownedBy: id)
         }
     }
 
@@ -806,7 +799,7 @@ public final class DictationController: ObservableObject {
             complete(as: .inserted, ownedBy: id)
         case .none:
             // Listened but produced nothing — surface it instead of failing silently.
-            notice(systemAudioName != nil && !hasHeardSound ? .systemAudioSilent : .noSpeechDetected, ownedBy: id)
+            notice(playbackName != nil && !hasHeardSound ? .systemAudioSilent : .noSpeechDetected, ownedBy: id)
         }
     }
 

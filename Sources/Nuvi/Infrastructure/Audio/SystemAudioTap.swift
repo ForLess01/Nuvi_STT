@@ -7,8 +7,27 @@ public enum AudioInputSelection: Hashable, Sendable {
     case automatic
     case systemDefault
     case device(uid: String)
-    /// Whatever this Mac is playing: a call, a video, a voice note.
+    /// Everything this Mac is playing.
     case systemAudio
+    /// What one app is playing: a call, a video, a voice note.
+    case app(bundleID: String)
+
+    /// Sound the Mac plays, as opposed to what a microphone picks up.
+    var isPlayback: Bool {
+        switch self {
+        case .systemAudio, .app: return true
+        case .automatic, .systemDefault, .device: return false
+        }
+    }
+
+    /// How a playing source is called while Nuvi listens to it.
+    var playbackName: String? {
+        switch self {
+        case .systemAudio: return tr("system audio", "el audio del sistema")
+        case let .app(bundleID): return AudioApp.name(of: bundleID)
+        case .automatic, .systemDefault, .device: return nil
+        }
+    }
 }
 
 /// An input device that carries the Mac's own output.
@@ -17,23 +36,30 @@ internal protocol SystemAudioInput: AnyObject {
     func close()
 }
 
-/// Taps the output of every process except Nuvi, whose sound cues must not reach the
-/// transcription, and wraps it in a private input device that a HAL unit can open like
-/// a microphone. Playback goes on as usual.
+/// Taps the output of one app, or of every process except Nuvi, whose sound cues must
+/// not reach the transcription, and wraps it in a private input device that a HAL unit
+/// can open like a microphone. Playback goes on as usual.
 ///
 /// macOS asks for permission the first time. If it is denied the tap still opens but
 /// delivers silence; there is no public way to read that decision.
-internal final class SystemAudioTap: SystemAudioInput {
+internal final class SystemAudioTap: SystemAudioInput, @unchecked Sendable {
     private(set) var deviceID = AudioDeviceID(kAudioObjectUnknown)
     private var tapID = AudioObjectID(kAudioObjectUnknown)
+    private var tapped: Set<AudioObjectID> = []
+    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "nuvi.system-audio")
+    private var processListener: AudioObjectPropertyListenerBlock?
 
-    init() throws {
-        let description = CATapDescription(monoGlobalTapButExcludeProcesses: Self.ownProcess().map { [$0] } ?? [])
-        description.name = "Nuvi"
-        description.isPrivate = true
-        description.muteBehavior = .unmuted
-        var status = AudioHardwareCreateProcessTap(description, &tapID)
-        guard status == noErr else { throw Self.unavailable(status) }
+    init(_ input: AudioInputSelection) throws {
+        let description: CATapDescription
+        if case let .app(bundleID) = input {
+            // An app that has not played yet has no process to tap; `follow` adds it.
+            tapped = AudioApp.processes(of: bundleID)
+            description = CATapDescription(monoMixdownOfProcesses: Array(tapped))
+        } else {
+            description = CATapDescription(monoGlobalTapButExcludeProcesses: Self.ownProcess().map { [$0] } ?? [])
+        }
+        tapID = try Self.makeTap(description)
 
         let device: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Nuvi System Audio",
@@ -46,28 +72,97 @@ internal final class SystemAudioTap: SystemAudioInput {
                 kAudioSubTapDriftCompensationKey: true
             ]]
         ]
-        status = AudioHardwareCreateAggregateDevice(device as CFDictionary, &deviceID)
+        let status = AudioHardwareCreateAggregateDevice(device as CFDictionary, &deviceID)
         guard status == noErr else {
             close()
             throw Self.unavailable(status)
         }
+        if case let .app(bundleID) = input { follow(bundleID) }
     }
 
     deinit { close() }
 
     func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let processListener {
+            var address = Self.processList
+            AudioObjectRemovePropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject), &address, queue, processListener
+            )
+        }
         if deviceID != kAudioObjectUnknown { AudioHardwareDestroyAggregateDevice(deviceID) }
         if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID) }
+        processListener = nil
         deviceID = AudioDeviceID(kAudioObjectUnknown)
         tapID = AudioObjectID(kAudioObjectUnknown)
     }
 
-    private static func ownProcess() -> AudioObjectID? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
+    /// Apps play from processes that come and go, such as a browser tab.
+    private func follow(_ bundleID: String) {
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.update(bundleID) }
+        var address = Self.processList
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, queue, listener
         )
+        guard status == noErr else {
+            NSLog("Nuvi/audio: new sounds of the app will not be noticed (status \(status))")
+            return
+        }
+        lock.withLock { processListener = listener }
+        // A process may have appeared before the listener did.
+        queue.async { [weak self] in self?.update(bundleID) }
+    }
+
+    private func update(_ bundleID: String) {
+        let processes = AudioApp.processes(of: bundleID)
+        lock.lock()
+        defer { lock.unlock() }
+        guard deviceID != kAudioObjectUnknown, processes != tapped else { return }
+        guard !processes.isEmpty else {
+            // The app may come back with the same identifiers, which need a new tap.
+            tapped = []
+            return
+        }
+        // macOS refuses to change a tap, so a new one takes its place in the device.
+        let description = CATapDescription(monoMixdownOfProcesses: Array(processes))
+        guard let replacement = try? Self.makeTap(description) else { return }
+        var address = Self.address(kAudioAggregateDevicePropertyTapList)
+        var list = Unmanaged.passRetained([description.uuid.uuidString] as CFArray)
+        defer { list.release() }
+        let status = AudioObjectSetPropertyData(
+            deviceID, &address, 0, nil, UInt32(MemoryLayout<Unmanaged<CFArray>>.size), &list
+        )
+        guard status == noErr else {
+            NSLog("Nuvi/audio: could not follow the app's new sound (status \(status))")
+            AudioHardwareDestroyProcessTap(replacement)
+            return
+        }
+        AudioHardwareDestroyProcessTap(tapID)
+        tapID = replacement
+        tapped = processes
+    }
+
+    private static func makeTap(_ description: CATapDescription) throws -> AudioObjectID {
+        description.name = "Nuvi"
+        description.isPrivate = true
+        description.muteBehavior = .unmuted
+        var tap = AudioObjectID(kAudioObjectUnknown)
+        let status = AudioHardwareCreateProcessTap(description, &tap)
+        guard status == noErr else { throw unavailable(status) }
+        return tap
+    }
+
+    private static let processList = address(kAudioHardwarePropertyProcessObjectList)
+
+    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+        )
+    }
+
+    private static func ownProcess() -> AudioObjectID? {
+        var address = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
         var pid = getpid()
         var process = AudioObjectID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
@@ -84,8 +179,8 @@ internal final class SystemAudioTap: SystemAudioInput {
 
     static func unavailable(_ reason: String) -> AudioCaptureError {
         .microphoneUnavailable(tr(
-            "Nuvi could not listen to the system sound (\(reason))",
-            "Nuvi no pudo escuchar el sonido del sistema (\(reason))"
+            "Nuvi could not listen to the system audio (\(reason))",
+            "Nuvi no pudo escuchar el audio del sistema (\(reason))"
         ))
     }
 }

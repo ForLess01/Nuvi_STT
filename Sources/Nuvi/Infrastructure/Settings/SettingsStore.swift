@@ -188,12 +188,14 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.silenceDurationThreshold) }
     }
 
-    /// What dictation listens to. Stored as two values for compatibility with 2.5.0:
-    /// the source, and the microphone by CoreAudio device UID ("" is automatic and
+    /// What dictation listens to. Stored apart for compatibility with 2.5.0: the source,
+    /// the app when it is only one, and the microphone by CoreAudio device UID ("" is automatic and
     /// "default" follows the system).
     public var audioInput: AudioInputSelection {
         get {
-            if defaults.string(forKey: Keys.audioSource) == "systemAudio" { return .systemAudio }
+            if defaults.string(forKey: Keys.audioSource) == "systemAudio" {
+                return defaults.string(forKey: Keys.audioApp).map { .app(bundleID: $0) } ?? .systemAudio
+            }
             switch defaults.string(forKey: Keys.inputDeviceUID) ?? "" {
             case "": return .automatic
             case "default": return .systemDefault
@@ -202,12 +204,13 @@ public final class SettingsStore: @unchecked Sendable {
         }
         set {
             guard newValue != audioInput else { return }
-            defaults.set(newValue == .systemAudio ? "systemAudio" : "microphone", forKey: Keys.audioSource)
+            defaults.set(newValue.isPlayback ? "systemAudio" : "microphone", forKey: Keys.audioSource)
             switch newValue {
             case .automatic: defaults.set("", forKey: Keys.inputDeviceUID)
             case .systemDefault: defaults.set("default", forKey: Keys.inputDeviceUID)
             case let .device(uid): defaults.set(uid, forKey: Keys.inputDeviceUID)
-            case .systemAudio: break
+            case .systemAudio: defaults.removeObject(forKey: Keys.audioApp)
+            case let .app(bundleID): defaults.set(bundleID, forKey: Keys.audioApp)
             }
             notifyOutputPreferencesChanged()
         }
@@ -294,6 +297,7 @@ public final class SettingsStore: @unchecked Sendable {
         static let silenceDetectionEnabled = "nuvi.silenceDetectionEnabled"
         static let silenceDurationThreshold = "nuvi.silenceDurationThreshold"
         static let audioSource = "nuvi.audioSource"
+        static let audioApp = "nuvi.audioApp"
         static let inputDeviceUID = "nuvi.inputDeviceUID"
         static let selectedModelID = "nuvi.selectedModelID"
         static let duckAudioDuringDictation = "duckAudioDuringDictation"

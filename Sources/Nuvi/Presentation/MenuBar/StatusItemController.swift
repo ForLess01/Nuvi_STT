@@ -33,11 +33,8 @@ struct StatusMenuCopy: Equatable {
     private func named(_ title: String, _ name: String?) -> String { name.map { "\(title) (\($0))" } ?? title }
     var inputDevices: String { text("Input devices", "Dispositivos de entrada") }
     var virtualDevices: String { text("Virtual devices", "Dispositivos virtuales") }
-    var systemSound: String { text("System sound", "Sonido del sistema") }
-    /// A headset shares its name with its own microphone, so the name alone is not enough.
-    func soundFrom(_ output: String?) -> String {
-        output.map { text("Sound from \($0)", "Sonido de \($0)") } ?? systemSound
-    }
+    var playingOnThisMac: String { text("Playing on this Mac", "Lo que suena en esta Mac") }
+    var systemAudio: String { text("System audio", "Audio del sistema") }
     var disconnectedDevice: String { text("Disconnected device", "Dispositivo desconectado") }
     var lowerAudio: String { text("Lower other audio while dictating", "Bajar el resto del audio al dictar") }
     var showStatus: String { text("Show status in the menu bar", "Mostrar estado en la barra de menú") }

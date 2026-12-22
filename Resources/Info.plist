@@ -23,7 +23,7 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>Nuvi listens to the audio playing on this Mac to transcribe it when you choose the sound of an output, such as the speakers.</string>
+    <string>Nuvi listens to the audio playing on this Mac to transcribe it when you choose the system audio or an app.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Nuvi uses the microphone to transcribe your speech into text.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

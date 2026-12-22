@@ -95,7 +95,7 @@ final class DictationControllerTests: XCTestCase {
                                             audioInput: { .systemAudio })
 
         controller.start()
-        XCTAssertNotNil(controller.systemAudioName)
+        XCTAssertNotNil(controller.playbackName)
         await waitUntil { controller.state == .notice(NuviError.systemAudioSilent.display) }
         XCTAssertEqual(controller.state, .notice(NuviError.systemAudioSilent.display))
         XCTAssertTrue(NuviError.systemAudioSilent.display.contains("NUVI-A07"))
@@ -120,7 +120,7 @@ final class DictationControllerTests: XCTestCase {
         await waitUntil { audio.configurations.count == 1 }
         XCTAssertEqual(audio.permissionInputs, [.systemAudio])
         XCTAssertEqual(audio.configurations.map(\.input), [.systemAudio])
-        XCTAssertNotNil(controller.systemAudioName)
+        XCTAssertNotNil(controller.playbackName)
         controller.cancel()
     }
 

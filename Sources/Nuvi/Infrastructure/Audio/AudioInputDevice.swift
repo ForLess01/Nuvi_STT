@@ -30,7 +30,7 @@ enum AudioInputDevice {
     /// All devices that can capture audio, with the names macOS gives them.
     static func inputDevices() -> [Device] {
         allDevices().compactMap { device in
-            // Aggregates that belong to this process, such as the system sound tap.
+            // Aggregates that belong to this process, such as the system audio tap.
             guard !isPrivateAggregate(device), hasInputChannels(device),
                   let uid = stringProperty(device, kAudioDevicePropertyDeviceUID),
                   let name = stringProperty(device, kAudioObjectPropertyName) else { return nil }
@@ -257,20 +257,20 @@ enum AudioInputDevice {
     }
 }
 
-/// Keeps the input picker current as devices connect, disconnect or become the default.
+/// Keeps the input picker current as devices connect or disconnect and apps start playing.
 @MainActor
 final class AudioInputDeviceMonitor: ObservableObject {
     @Published private(set) var devices: [AudioInputDevice.Device] = []
-    /// What "Automatic", "System default" and the system sound stand for right now.
+    @Published private(set) var apps: [AudioApp] = []
+    /// What "Automatic" and "System default" stand for right now.
     @Published private(set) var automaticName: String?
     @Published private(set) var defaultInputName: String?
-    @Published private(set) var outputName: String?
     private var listenerBlock: AudioObjectPropertyListenerBlock?
 
     private nonisolated static let selectors = [
         kAudioHardwarePropertyDevices,
         kAudioHardwarePropertyDefaultInputDevice,
-        kAudioHardwarePropertyDefaultOutputDevice
+        kAudioHardwarePropertyProcessObjectList
     ]
 
     init() {
@@ -289,7 +289,7 @@ final class AudioInputDeviceMonitor: ObservableObject {
         devices = AudioInputDevice.inputDevices()
         defaultInputName = AudioInputDevice.name(of: AudioInputDevice.defaultInputDeviceID())
         automaticName = AudioInputDevice.name(of: AudioInputDevice.builtInInputDeviceID()) ?? defaultInputName
-        outputName = AudioInputDevice.name(of: AudioInputDevice.defaultOutputDeviceID())
+        apps = AudioApp.running()
     }
 
     deinit {

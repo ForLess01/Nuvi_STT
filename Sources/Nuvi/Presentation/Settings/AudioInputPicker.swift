@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Every audio input by the name macOS gives it, plus the output whose sound can be
-/// transcribed. Used in Settings and in the menu.
+/// Every audio input by the name macOS gives it, plus the sound of the Mac: all of it or
+/// one app. Used in Settings and in the menu.
 struct AudioInputPicker: View {
     @Binding var selection: AudioInputSelection
     let copy: StatusMenuCopy
@@ -13,14 +13,28 @@ struct AudioInputPicker: View {
             Text(copy.defaultInput(monitor.defaultInputName)).tag(AudioInputSelection.systemDefault)
             devices(copy.inputDevices, monitor.devices.filter { !$0.isVirtual })
             devices(copy.virtualDevices, monitor.devices.filter(\.isVirtual))
-            Section(copy.systemSound) {
-                Text(copy.soundFrom(monitor.outputName)).tag(AudioInputSelection.systemAudio)
+            Section(copy.playingOnThisMac) {
+                Text(copy.systemAudio).tag(AudioInputSelection.systemAudio)
+                ForEach(apps) { app in
+                    Label {
+                        Text(app.name)
+                    } icon: {
+                        if let icon = AudioApp.icon(of: app.bundleID) { Image(nsImage: icon) }
+                    }
+                    .tag(AudioInputSelection.app(bundleID: app.bundleID))
+                }
             }
             if case let .device(uid) = selection, !monitor.devices.contains(where: { $0.uid == uid }) {
                 Divider()
                 Text(copy.disconnectedDevice).tag(selection)
             }
         }
+    }
+
+    /// The chosen app stays in the list while it is closed.
+    private var apps: [AudioApp] {
+        guard case let .app(bundleID) = selection else { return monitor.apps }
+        return AudioApp.listed(monitor.apps + [AudioApp(bundleID: bundleID, name: AudioApp.name(of: bundleID))])
     }
 
     @ViewBuilder

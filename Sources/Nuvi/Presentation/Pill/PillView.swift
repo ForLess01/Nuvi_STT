@@ -112,7 +112,7 @@ struct PillView: View {
 
     private var stateLabel: String {
         PillDisplayText.stateLabel(
-            for: controller.state, systemAudioName: controller.systemAudioName, language: localization.language
+            for: controller.state, playbackName: controller.playbackName, language: localization.language
         )
     }
 }
@@ -157,12 +157,12 @@ private struct PillMist: View {
 
 enum PillDisplayText {
     static func stateLabel(
-        for state: DictationState, systemAudioName: String? = nil, language: AppLanguage
+        for state: DictationState, playbackName: String? = nil, language: AppLanguage
     ) -> String {
         let spanish = language == .spanish
         switch state {
-        case .listening where systemAudioName != nil:
-            return (spanish ? "Escuchando " : "Listening to ") + (systemAudioName ?? "") + "…"
+        case .listening where playbackName != nil:
+            return (spanish ? "Escuchando " : "Listening to ") + (playbackName ?? "") + "…"
         case .idle: return "Nuvi"
         case .preparing: return spanish ? "Preparando…" : "Preparing…"
         case .listening: return spanish ? "Escuchando…" : "Listening…"

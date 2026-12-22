@@ -351,7 +351,7 @@ private struct ConfigurationPanel: View {
                 RowDivider()
                 SettingRow(title: StatusMenuCopy(language: loc.language).listenTo, subtitle: inputSubtitle) {
                     HStack(spacing: 8) {
-                        if audioInput == .systemAudio {
+                        if audioInput.isPlayback {
                             Button(tr("Permission…", "Permiso…")) {
                                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
                             }
@@ -475,7 +475,7 @@ private struct ConfigurationPanel: View {
     }
 
     private var inputSubtitle: String {
-        audioInput == .systemAudio
+        audioInput.isPlayback
             ? tr("macOS asks for permission the first time. If nothing is transcribed, allow Nuvi under Screen & System Audio Recording.",
                  "macOS pide permiso la primera vez. Si no se transcribe nada, autoriza a Nuvi en Grabación de pantalla y audio del sistema.")
             : tr("Automatic keeps your Bluetooth headphones at full quality; their own microphone lowers it",
@@ -672,7 +672,7 @@ private struct AppearancePanel: View {
             }
             .buttonStyle(.bordered)
 
-            if mic.active, !mic.heard, mic.input == .systemAudio {
+            if mic.active, !mic.heard, mic.input.isPlayback {
                 Text(tr("Play something on this Mac. If it stays still,\ncheck Nuvi's system audio permission.",
                         "Reproduce algo en esta Mac. Si no se mueve,\nrevisa el permiso de audio del sistema."))
                     .font(.system(size: 10))
@@ -995,8 +995,8 @@ private struct SoundPanel: View {
                         }
                 }
                 // Nuvi never turns down the audio it is transcribing.
-                .disabled(audioInput == .systemAudio)
-                .opacity(audioInput == .systemAudio ? 0.4 : 1)
+                .disabled(audioInput.isPlayback)
+                .opacity(audioInput.isPlayback ? 0.4 : 1)
             }
 
             SectionHeader(text: tr("Sound Mapping", "Asignación de sonidos"))
