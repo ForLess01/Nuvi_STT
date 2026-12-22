@@ -16,6 +16,7 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
     var settings: FerrofluidSettings = .default
     var simulate: Bool = false
 
+    private var ear = FerrofluidEar()
     private var liquid = FerrofluidLiquid()
     private var crown = FerrofluidCrown()
     private var lastFrameTime: Double = 0
@@ -115,7 +116,7 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
         let now = CACurrentMediaTime()
         let elapsed = lastFrameTime > 0 ? Float(now - lastFrameTime) : 1.0 / 60.0
         lastFrameTime = now
-        let voice = drive(at: Float(now - startTime))
+        let voice = drive(at: Float(now - startTime), elapsed: elapsed)
         let resolution = SIMD2(Float(view.drawableSize.width), Float(view.drawableSize.height))
         switch settings.style {
         case .organic:
@@ -184,20 +185,25 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
     }
 
     /// What the coil receives: the live spectrum, or a synthetic voice.
-    private func drive(at time: Float) -> AudioSpectrum {
-        guard simulate else {
-            return FerrofluidCoil.drive(level: level, spectrum: spectrum, gain: settings.sensitivity)
-        }
-        // Syllables inside phrases, so the preview also shows the liquid settling.
-        // The bands are as weak as in a real voice.
+    private func drive(at time: Float, elapsed: Float) -> AudioSpectrum {
+        let sound = simulate ? Self.syntheticVoice(at: time) : spectrum
+        return ear.hear(sound, sensitivity: settings.sensitivity, dt: min(0.1, elapsed))
+    }
+
+    /// Syllables inside phrases, so the preview also shows the liquid settling. The
+    /// energy glides between bands the way it does from one vowel to the next.
+    static func syntheticVoice(at time: Float) -> AudioSpectrum {
         let phrase = 0.5 + 0.5 * tanh(6 * sin(time * 0.9))
         let syllable = pow(max(0, sin(time * 13)), 2) * phrase
-        let voice = AudioSpectrum(
-            level: 0.70 * syllable,
-            bass: 0.28 * syllable,
-            mid: 0.26 * syllable * (0.7 + 0.3 * sin(time * 2.3)),
-            treble: 0.08 * phrase * max(0, sin(time * 13 + 2.6))
-        )
-        return FerrofluidCoil.drive(level: voice.level, spectrum: voice, gain: settings.sensitivity)
+        let vowel = 2.2 + 1.6 * sin(time * 2.3) + 0.8 * sin(time * 5.1)
+        var bands = SIMD8<Float>.zero
+        for band in 0..<8 {
+            let distance = Float(band) - vowel
+            bands[band] = 0.05 * syllable * exp(-distance * distance / 1.6)
+        }
+        bands[0] += 0.02 * syllable
+        bands[7] += 0.012 * phrase * max(0, sin(time * 13 + 2.6))
+        let level = min(1, (bands * bands).sum().squareRoot() * 12)
+        return AudioSpectrum(level: level, bass: 0, mid: 0, treble: 0, bands: bands)
     }
 }

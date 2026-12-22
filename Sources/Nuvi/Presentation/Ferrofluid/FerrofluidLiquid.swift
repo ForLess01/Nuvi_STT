@@ -5,9 +5,9 @@ import simd
 /// with pressure, surface tension, viscosity and inertia.
 ///
 /// Nothing here describes a shape. A magnet under the center holds the pool, and the
-/// voice powers three coils under the dish, one per band of pitch, that wander slowly.
-/// The liquid runs toward whichever coil pulls, overshoots, sloshes back, necks and
-/// splits, so no two syllables look alike.
+/// sound powers eight coils under the dish, one per band of pitch, that wander slowly.
+/// The liquid runs toward the pitches that sound and falls back when they stop, so its
+/// shape is the sound itself: each vowel or note pulls it another way.
 ///
 /// Pressure and surface tension come from double density relaxation (Clavet et al.
 /// 2005): crowded particles push apart and those at the surface get pulled back in.
@@ -29,9 +29,7 @@ struct FerrofluidLiquid {
     private var previous: [SIMD2<Float>]
     private var spacing: Float
     private var pendingTime: Float = 0
-    private var kick = SIMD2<Float>.zero
-    private var isSurging = false
-    private var random = SplitMix(state: 0x4E55_5649)
+    private var lastField = SIMD8<Float>.zero
 
     init(settings: FerrofluidSettings = .default) {
         spacing = Self.spacing(settings)
@@ -47,15 +45,20 @@ struct FerrofluidLiquid {
         min(0.50, max(0.30, 0.28 + 0.50 * settings.coreSize))
     }
 
+    /// The magnet packs the calm liquid tighter than the free lattice.
+    private static let packing: Float = 0.8
+
+    /// Distance between particles in liquid that nothing squeezes.
     static func spacing(_ settings: FerrofluidSettings) -> Float {
-        restRadius(settings) * (Float.pi / (0.866 * Float(particleCount))).squareRoot()
+        restRadius(settings) / packing * (Float.pi / (0.866 * Float(particleCount))).squareRoot()
     }
 
     /// Radius each particle is drawn with. Wide enough to hide the particles.
-    static func drawRadius(_ settings: FerrofluidSettings) -> Float { spacing(settings) * 3.4 }
+    static func drawRadius(_ settings: FerrofluidSettings) -> Float { spacing(settings) * drawSpacings }
+    private static let drawSpacings: Float = 2.9
 
     /// Value of the drawn field inside undisturbed liquid.
-    static let restField: Float = .pi * 3.4 * 3.4 / (4 * 0.866)
+    static let restField: Float = .pi * drawSpacings * drawSpacings / (4 * 0.866 * packing * packing)
 
     private static func lattice(count: Int, spacing: Float) -> [SIMD2<Float>] {
         var points: [SIMD2<Float>] = []
@@ -95,7 +98,6 @@ struct FerrofluidLiquid {
         let dt = Self.substep
         time += dt * (0.4 + 0.6 * settings.speed)
         coil.update(drive, dt: dt)
-        updateKick()
         applyMagnets(settings, dt: dt)
         let pairs = neighbors(settings)
         applyViscosity(pairs, settings: settings, dt: dt)
@@ -108,43 +110,43 @@ struct FerrofluidLiquid {
         for i in positions.indices { velocities[i] = (positions[i] - previous[i]) / dt }
     }
 
-    /// Every syllable jolts the dish in a direction of its own.
-    private mutating func updateKick() {
-        if coil.surge > 0.16, !isSurging {
-            isSurging = true
-            let angle = random.next() * 2 * .pi
-            kick = SIMD2(cos(angle), sin(angle))
-        } else if coil.surge < 0.07 {
-            isSurging = false
-        }
+    /// Neighboring pitches sit far apart, a golden angle from each other, and their
+    /// incommensurate drifts never bring the arrangement back.
+    private func coilPosition(_ band: Int, distance: Float) -> SIMD2<Float> {
+        let phase = Float(band) * 2.399963
+        let angle = phase + 0.8 * sin(time * 0.31 + phase) + 0.6 * sin(time * 0.53 + 2 * phase)
+        let radius = distance * (0.9 + 0.2 * sin(time * 0.43 + 3 * phase))
+        return SIMD2(cos(angle), sin(angle)) * radius
     }
 
     private mutating func applyMagnets(_ settings: FerrofluidSettings, dt: Float) {
-        let gain = settings.coreSensitivity.squareRoot()
-        let distance = 0.30 + 0.26 * min(1, settings.reach)
-        // Incommensurate drifts: the arrangement of the coils never repeats.
-        func place(_ phase: Float, _ a: Float, _ b: Float) -> SIMD2<Float> {
-            let angle = phase + 1.1 * sin(time * a) + 0.9 * sin(time * b + phase)
-            let radius = distance * (0.85 + 0.25 * sin(time * (a + b) + 2 * phase))
-            return SIMD2(cos(angle), sin(angle)) * radius
+        let pull = Tuning.coil * settings.coreSensitivity.squareRoot()
+        let throwing = Tuning.kick * settings.dropletSensitivity.squareRoot()
+        let distance = 0.34 + 0.26 * min(1, settings.reach)
+        let currents = coil.field.bands
+        var coils: [(center: SIMD2<Float>, strength: Float)] = []
+        var jolt = SIMD2<Float>.zero
+        for band in 0..<8 {
+            // A band that starts to sound also throws the liquid toward its coil.
+            let onset = max(0, currents[band] - lastField[band]) / dt
+            guard currents[band] > 0.01 || onset > 0 else { continue }
+            let center = coilPosition(band, distance: distance)
+            coils.append((center, pull * currents[band]))
+            jolt += center / distance * onset
         }
-        let coils: [(SIMD2<Float>, Float)] = [
-            (place(0.4, 0.31, 0.53), coil.field.bass),
-            (place(2.6, 0.43, 0.37), coil.field.mid),
-            (place(4.5, 0.61, 0.29), coil.field.treble)
-        ]
-        let jolt = kick * (Tuning.kick * coil.surge * settings.dropletSensitivity.squareRoot())
-        let hold = Tuning.hold * (1 - 0.35 * coil.field.level)
+        lastField = currents
+        jolt *= throwing / max(1, simd_length(jolt) / Tuning.strongestOnset)
+
+        let hold = Tuning.hold * (1 - 0.3 * coil.field.level)
         let drag = exp(-(Tuning.drag + settings.viscosity * 14) * dt)
         for i in positions.indices {
             let p = positions[i]
-            var force = -p * (hold / (1 + 2 * simd_length_squared(p)))
-            for (center, current) in coils {
-                let d = center - p
-                force += d * (Tuning.coil * gain * current * exp(-simd_length_squared(d) / (2 * 0.27 * 0.27)))
+            var force = jolt * max(0, 0.4 + simd_dot(p, jolt) / max(simd_length(jolt), 1e-4))
+            force -= p * (hold / (1 + 2 * simd_length_squared(p)))
+            for coil in coils {
+                let d = coil.center - p
+                force += d * (coil.strength * exp(-simd_length_squared(d) / (2 * 0.24 * 0.24)))
             }
-            // The side facing the jolt is thrown; the far side stays with the magnet.
-            force += jolt * max(0, 0.25 + simd_dot(p, kick) * 2)
             // The carrier fluid wets the glass, so the liquid slides back before touching it.
             let r = simd_length(p)
             if r > 0.60 { force -= p / r * (Tuning.wall * (r - 0.60)) }
@@ -239,28 +241,15 @@ struct FerrofluidLiquid {
     }
 
     private enum Tuning {
-        static let hold: Float = 22
-        static let coil: Float = 70
-        static let kick: Float = 40
-        static let drag: Float = 1.6
+        static let hold: Float = 200
+        static let coil: Float = 1000
+        static let kick: Float = 4
+        static let strongestOnset: Float = 25
+        static let drag: Float = 10
         static let viscosity: Float = 4
         static let cohesion: Float = 1.6
-        static let wall: Float = 160
+        static let wall: Float = 220
         static let stiffness: Float = 130
         static let nearStiffness: Float = 260
-    }
-}
-
-/// A small seeded generator, so a run can be repeated in tests.
-private struct SplitMix {
-    var state: UInt64
-
-    /// 0..<1
-    mutating func next() -> Float {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return Float((z ^ (z >> 31)) >> 40) / Float(1 << 24)
     }
 }

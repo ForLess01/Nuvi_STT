@@ -1,8 +1,8 @@
 import Foundation
 import Combine
 
-/// Drives the Appearance preview from the live microphone so the user can tune
-/// the ferrofluid against their real voice. It owns a throwaway capture session
+/// Drives the Appearance preview from the selected audio source so the user can
+/// tune the ferrofluid against real sound. It owns a throwaway capture session
 /// and only publishes the normalized level — the PCM stream is drained and
 /// discarded (we don't transcribe here).
 @MainActor

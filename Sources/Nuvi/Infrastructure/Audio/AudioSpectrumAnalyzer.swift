@@ -16,7 +16,8 @@ public final class AudioSpectrumAnalyzer: @unchecked Sendable {
     private let window: UnsafeMutablePointer<Float>
     private let inputScratch: UnsafeMutablePointer<Float>
     private let sampleRing: UnsafeMutablePointer<Float>
-    private var sampleRingCount: Int = 0
+    private var pendingEnergy: Float = 0
+    private var pendingCount = 0
     private let realp: UnsafeMutablePointer<Float>
     private let imagp: UnsafeMutablePointer<Float>
     private let magnitudes: UnsafeMutablePointer<Float>
@@ -82,31 +83,53 @@ public final class AudioSpectrumAnalyzer: @unchecked Sendable {
     /// Analyzes raw pointer samples with SIMD vectorization and continuous sliding STFT.
     public func analyze(samples: UnsafePointer<Float>, count: Int, sampleRate: Float) -> AudioSpectrum {
         guard count > 0, sampleRate.isFinite, sampleRate > 0 else { return .zero }
+        ingest(samples: samples, count: count)
+        return measure(sampleRate: sampleRate)
+    }
 
+    /// Takes in audio without measuring it. Every captured sample has to pass through
+    /// here, or the start of a syllable can fall between two measurements.
+    public func ingest(buffer: AVAudioPCMBuffer) {
+        guard let channels = buffer.floatChannelData else { return }
+        ingest(samples: channels[0], count: Int(buffer.frameLength))
+    }
+
+    private func ingest(samples: UnsafePointer<Float>, count: Int) {
+        guard count > 0 else { return }
         lock.lock()
         defer { lock.unlock() }
 
-        // 1. Overall RMS level via SIMD
-        var rms: Float = 0
-        vDSP_rmsqv(samples, 1, &rms, vDSP_Length(count))
-        guard rms > 0.00001 else {
-            vDSP_vclr(sampleRing, 1, vDSP_Length(fftSize))
-            sampleRingCount = 0
-            return .zero
-        }
-        let level = min(1.0, max(0.0, rms * 12.0))
+        // 1. Energy since the last measurement
+        var energy: Float = 0
+        vDSP_svesq(samples, 1, &energy, vDSP_Length(count))
+        pendingEnergy += energy
+        pendingCount += count
 
         // 2. Sliding STFT window: accumulate continuous waveform history
         if count >= fftSize {
             let offset = count - fftSize
             sampleRing.update(from: samples + offset, count: fftSize)
-            sampleRingCount = fftSize
         } else {
             let preserve = fftSize - count
             memmove(sampleRing, sampleRing + count, preserve * MemoryLayout<Float>.stride)
             (sampleRing + preserve).update(from: samples, count: count)
-            sampleRingCount = min(fftSize, sampleRingCount + count)
         }
+    }
+
+    /// Measures everything taken in since the last call.
+    public func measure(sampleRate: Float) -> AudioSpectrum {
+        guard sampleRate.isFinite, sampleRate > 0 else { return .zero }
+        lock.lock()
+        defer { lock.unlock() }
+
+        let rms = pendingCount > 0 ? (pendingEnergy / Float(pendingCount)).squareRoot() : 0
+        pendingEnergy = 0
+        pendingCount = 0
+        guard rms > 0.00001 else {
+            vDSP_vclr(sampleRing, 1, vDSP_Length(fftSize))
+            return .zero
+        }
+        let level = min(1.0, max(0.0, rms * 12.0))
 
         // 3. Apply Hann window over the continuous 512-sample history
         vDSP_vmul(sampleRing, 1, window, 1, inputScratch, 1, vDSP_Length(fftSize))
@@ -170,6 +193,21 @@ public final class AudioSpectrumAnalyzer: @unchecked Sendable {
         let mid = cleanBand(midRaw)
         let treble = cleanBand(trebleRaw)
 
-        return AudioSpectrum(level: level, bass: bass, mid: mid, treble: treble)
+        // 7. Share the loudness among eight bands, evenly spaced to the ear
+        var shares = SIMD8<Float>.zero
+        var next = max(1, bin(80))
+        for band in 0..<8 {
+            let edge = 80 * pow(100, Float(band + 1) / 8)
+            let last = max(next, min(halfSize, bin(edge)) - 1)
+            guard last < halfSize else { break }
+            var power: Float = 0
+            vDSP_svesq(magnitudes + next, 1, &power, vDSP_Length(last - next + 1))
+            shares[band] = power
+            next = last + 1
+        }
+        let total = shares.sum()
+        let bands = total > 0 ? (shares / total).squareRoot() * rms : .zero
+
+        return AudioSpectrum(level: level, bass: bass, mid: mid, treble: treble, bands: bands)
     }
 }
