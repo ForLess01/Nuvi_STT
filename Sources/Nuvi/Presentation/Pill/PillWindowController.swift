@@ -184,6 +184,8 @@ final class PillWindowController {
             self.dropZoneOverlay.hide()
         }
 
+        hosting.rootView.onResize = { [weak self] in self?.resizeToContent() }
+
         container.wantsLayer = true
         container.layer?.masksToBounds = false
         container.layer?.opacity = 0   // starts hidden; show() fades it in
@@ -210,10 +212,7 @@ final class PillWindowController {
     func show() {
         animationToken += 1
 
-        // Size and position before animating. resizeToContent() does an immediate
-        // pass plus a deferred one on the next runloop — the deferred pass is
-        // what re-anchors top-left once SwiftUI commits the real content, so the
-        // pill never settles shifted to the right.
+        // Sized on the next runloop turn, while the pill is still transparent.
         resizeToContent()
         panel.alphaValue = 1
         panel.orderFrontRegardless()
@@ -317,11 +316,10 @@ final class PillWindowController {
     /// Keep the panel hugging the SwiftUI content as the transcript grows or a
     /// notification widens the pill.
     ///
-    /// Coalesces each burst into one immediate and one next-runloop pass. SwiftUI commits content
-    /// changes asynchronously, so an immediate measure can read a stale (wider)
-    /// layout — sizing to that and letting the hosting view center the real
-    /// content is what made the pill drift right after a notification. The
-    /// deferred pass measures the committed content and re-anchors top-left.
+    /// Coalesces each burst into one pass on the next runloop turn, never an immediate one:
+    /// `@Published` announces a change before it happens. Measuring then lays the pill out
+    /// with the old values, SwiftUI takes that for the update, and the window keeps the
+    /// wrong width and cuts the sides of the pill.
     func resizeToContent() {
         layoutScheduler.request { [weak self] in self?.applyContentSize() }
     }
@@ -527,7 +525,6 @@ final class PillLayoutScheduler {
     func request(measure: @escaping @MainActor @Sendable () -> Void) {
         guard !pending else { return }
         pending = true
-        measure()
         schedule { [weak self] in
             self?.pending = false
             measure()

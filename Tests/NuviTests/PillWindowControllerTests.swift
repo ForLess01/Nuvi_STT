@@ -5,17 +5,18 @@ import XCTest
 
 @MainActor
 final class PillWindowControllerTests: XCTestCase {
-    func testResizeBurstCoalescesButRetainsDeferredMeasurement() {
+    /// An immediate measurement would see the values from before the change.
+    func testResizeBurstIsMeasuredOnceAndLater() {
         var callbacks: [@MainActor () -> Void] = []
         var measurements = 0
         let scheduler = PillLayoutScheduler(schedule: { callbacks.append($0) })
         for _ in 0..<10 { scheduler.request { measurements += 1 } }
-        XCTAssertEqual(measurements, 1)
+        XCTAssertEqual(measurements, 0)
         XCTAssertEqual(callbacks.count, 1)
         callbacks.forEach { $0() }
-        XCTAssertEqual(measurements, 2)
+        XCTAssertEqual(measurements, 1)
         scheduler.request { measurements += 1 }
-        XCTAssertEqual(measurements, 3)
+        XCTAssertEqual(callbacks.count, 2)
     }
 
     func testIdenticalGeometrySkipsMutationButGrowthShrinkAndMovementDoNot() {

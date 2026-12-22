@@ -7,6 +7,8 @@ struct PillView: View {
     @ObservedObject var ferrofluid: FerrofluidSettingsStore = .shared
     @ObservedObject private var localization = LocalizationStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The window has to follow the pill, whatever made it grow.
+    var onResize: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 12) {
@@ -24,6 +26,7 @@ struct PillView: View {
         .glassEffect(.regular, in: .capsule)
         .background { PillMist(sound: mistSound) }
         .fixedSize()
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in onResize() }
         // Always dark, also on a light desktop.
         .environment(\.colorScheme, .dark)
     }

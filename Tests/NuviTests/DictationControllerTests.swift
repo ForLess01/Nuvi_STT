@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import AVFoundation
 import Combine
@@ -207,6 +208,24 @@ final class DictationControllerTests: XCTestCase {
         await waitUntil { audio.controlEvents.contains("stop") }
         XCTAssertTrue(audio.controlEvents.contains("stop"))
         controller.cancel()
+    }
+
+    /// The icon and the timer appear with the state; a narrower window cuts both sides.
+    func testThePillWindowFitsTheIconAndTheTimer() async throws {
+        let controller = makeTimedController(
+            .elapsed, scheduler: ManualCompletionFeedbackScheduler(), input: .app(bundleID: "com.apple.finder")
+        )
+        let window = PillWindowController(controller: controller)
+        let observer = controller.$state.removeDuplicates().sink { if $0 != .idle { window.show() } }
+        defer { observer.cancel(); controller.cancel(); window.pillPanel.orderOut(nil) }
+        controller.start()
+        await waitUntil { controller.state == .listening }
+        try await Task.sleep(for: .milliseconds(200))
+
+        let hosting = try XCTUnwrap(window.pillPanel.contentView?.subviews.first)
+        let expected = NSHostingView(rootView: PillView(controller: controller)).fittingSize.width
+        XCTAssertEqual(hosting.frame.width, expected, accuracy: 1)
+        XCTAssertGreaterThan(window.pillPanel.frame.width, expected + 60, "Room for the mist")
     }
 
     func testTheClockCountsUpOrDown() {
