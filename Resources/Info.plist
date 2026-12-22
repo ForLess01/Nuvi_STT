@@ -15,15 +15,15 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.5.0</string>
+    <string>2.5.1</string>
     <key>CFBundleVersion</key>
-    <string>11</string>
+    <string>12</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>Nuvi listens to the audio playing on this Mac to transcribe it when you choose Mac audio as the source.</string>
+    <string>Nuvi listens to the audio playing on this Mac to transcribe it when you choose the sound of an output, such as the speakers.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Nuvi uses the microphone to transcribe your speech into text.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

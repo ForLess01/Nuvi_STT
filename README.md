@@ -40,7 +40,7 @@ include speech models. Prefer a source build? See [development](docs/development
 | **Audio ducking** | Smoothly lower output audio while recording and restore it on stop; enabled by default. |
 | **On-device engines** | Choose Apple SpeechAnalyzer, WhisperKit or Parakeet in the Models Library. |
 | **A visible—or quiet—interface** | Dark Liquid Glass pill and menu-bar status, with independent visibility controls. |
-| **Mac audio** | Transcribe what the Mac is playing (a call, a video, a voice note) instead of the microphone, with no extra drivers. |
+| **Any audio input** | Choose any input device by its own name, or transcribe what the Mac is playing (a call, a video, a voice note) with no extra drivers. |
 | **Simulated ferrofluid** | A real fluid simulation driven by the sound itself: eight pitch bands power eight magnets that pull and stretch a pool of black liquid, a whisper as much as a song, and silence gathers it again. A second style raises magnetic spikes. |
 | **Menu bar popup** | Start or stop dictation, switch modes, copy recent transcriptions and change everyday settings. |
 | **LIVE & translation · Beta** | Insert text progressively or translate output with Apple's Translation framework. |
@@ -84,7 +84,7 @@ Open **System Settings → Privacy & Security** to review Nuvi's access:
 | Permission | Used for |
 | --- | --- |
 | Microphone | Recording your voice |
-| System Audio Recording | Transcribing what the Mac plays, only if you choose **Mac audio** |
+| System Audio Recording | Transcribing what the Mac plays, only if you choose an output, such as the speakers |
 | Speech Recognition | Authorizing Apple's speech engine |
 | Accessibility | Inserting text into the focused application |
 
@@ -162,7 +162,7 @@ brew upgrade --cask nuvi
 
 ## Project guide
 
-Release notes: [Nuvi 2.5.0](docs/releases/v2.5.0.md).
+Release notes: [Nuvi 2.5.1](docs/releases/v2.5.1.md).
 
 | Looking for… | Start here |
 | --- | --- |
