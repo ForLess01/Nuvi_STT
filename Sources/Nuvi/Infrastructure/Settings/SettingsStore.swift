@@ -188,25 +188,29 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.silenceDurationThreshold) }
     }
 
-    /// Whether dictation listens to a microphone or to what the Mac is playing. The
-    /// chosen microphone is kept apart, so switching back restores it.
-    public var audioSource: AudioSource {
-        get { AudioSource(rawValue: defaults.string(forKey: Keys.audioSource) ?? "") ?? .microphone }
+    /// What dictation listens to. Stored as two values for compatibility with 2.5.0:
+    /// the source, and the microphone by CoreAudio device UID ("" is automatic and
+    /// "default" follows the system).
+    public var audioInput: AudioInputSelection {
+        get {
+            if defaults.string(forKey: Keys.audioSource) == "systemAudio" { return .systemAudio }
+            switch defaults.string(forKey: Keys.inputDeviceUID) ?? "" {
+            case "": return .automatic
+            case "default": return .systemDefault
+            case let uid: return .device(uid: uid)
+            }
+        }
         set {
-            guard newValue != audioSource else { return }
-            defaults.set(newValue.rawValue, forKey: Keys.audioSource)
+            guard newValue != audioInput else { return }
+            defaults.set(newValue == .systemAudio ? "systemAudio" : "microphone", forKey: Keys.audioSource)
+            switch newValue {
+            case .automatic: defaults.set("", forKey: Keys.inputDeviceUID)
+            case .systemDefault: defaults.set("default", forKey: Keys.inputDeviceUID)
+            case let .device(uid): defaults.set(uid, forKey: Keys.inputDeviceUID)
+            case .systemAudio: break
+            }
             notifyOutputPreferencesChanged()
         }
-    }
-
-    /// Which input device to capture from, by CoreAudio device UID.
-    ///   ""        → Automatic: built-in mic if present, else system default. Keeps
-    ///               a Bluetooth headset in A2DP so its music is never degraded.
-    ///   "default" → follow the system default input.
-    ///   "<uid>"   → pin to that specific device.
-    public var inputDeviceUID: String {
-        get { defaults.string(forKey: Keys.inputDeviceUID) ?? "" }
-        set { defaults.set(newValue, forKey: Keys.inputDeviceUID) }
     }
 
     public var enginePreference: EnginePreference {

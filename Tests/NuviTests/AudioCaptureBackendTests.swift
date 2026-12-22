@@ -261,6 +261,52 @@ final class AudioCaptureBackendTests: XCTestCase {
         XCTAssertEqual(operations.disposeCount, 1)
     }
 
+    /// The stream ends, so the engine still delivers what was said before the change.
+    func testMicrophoneCaptureEndsWhenItsDeviceDisappearsOrChangesRate() async throws {
+        for unplugged in [true, false] {
+            let operations = RecordingNativeOperations()
+            let devices = TestAudioDeviceProvider(outputDevice: 202)
+            let service = AudioCaptureService(
+                backendFactory: NativeAudioCaptureBackendFactory(operations: operations, devices: devices),
+                inputDeviceOverride: 101
+            )
+            let stream = try service.start(configuration: AudioCaptureConfiguration())
+            XCTAssertEqual(Set(operations.addedListeners.map(\.objectID)), [101])
+
+            func notify() throws {
+                let call = try XCTUnwrap(operations.addedListeners.first)
+                var address = call.address
+                call.queue.sync { call.listener(1, &address) }
+            }
+            try notify()
+            XCTAssertEqual(operations.stopCount, 0, "A harmless notification must not end the dictation")
+
+            if unplugged {
+                devices.aliveOverrides[101] = false
+            } else {
+                operations.inputHardware.mSampleRate = 16_000
+            }
+            try notify()
+            for await _ in stream {}
+            XCTAssertEqual(operations.stopCount, 1)
+            service.stop()
+            XCTAssertEqual(operations.addedListeners.count, operations.removedListeners.count)
+        }
+    }
+
+    func testMicrophoneCaptureStartsEvenIfItsDeviceCannotBeWatched() throws {
+        let operations = RecordingNativeOperations()
+        operations.addListenerStatus = -10879
+        let service = AudioCaptureService(
+            backendFactory: NativeAudioCaptureBackendFactory(
+                operations: operations, devices: TestAudioDeviceProvider(outputDevice: 202)
+            ),
+            inputDeviceOverride: 101
+        )
+        XCTAssertNoThrow(try service.start(configuration: AudioCaptureConfiguration()))
+        service.stop()
+    }
+
     func testHALStartRejectsInputRouteReadbackMismatchWithoutSubstitution() throws {
         let operations = RecordingNativeOperations()
         operations.readbackOverrides[0] = 999
@@ -1212,7 +1258,7 @@ private final class RecordingNativeOperations: AudioUnitNativeOperations, @unche
     }
 
     let handle = NativeAudioUnitHandle(raw: nil)
-    let inputHardware: AudioStreamBasicDescription
+    var inputHardware: AudioStreamBasicDescription
     let outputHardware: AudioStreamBasicDescription
     private(set) var createdSubtypes: [UInt32] = []
     private(set) var setCalls: [PropertyCall] = []

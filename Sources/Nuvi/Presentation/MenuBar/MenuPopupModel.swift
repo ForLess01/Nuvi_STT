@@ -103,9 +103,9 @@ final class MenuPopupModel: ObservableObject {
         set { settings.translationTarget = newValue }
     }
 
-    var audioSource: AudioSource {
-        get { settings.audioSource }
-        set { settings.audioSource = newValue }
+    var audioInput: AudioInputSelection {
+        get { settings.audioInput }
+        set { settings.audioInput = newValue }
     }
 
     var ducksAudio: Bool {

@@ -21,15 +21,29 @@ struct StatusMenuCopy: Equatable {
         case .idle, .inserted, .copied, .notice, .error: return text("Start Dictation", "Iniciar dictado")
         }
     }
-    var audioSource: String { text("Listen to", "Escuchar") }
-    var audioSourceDetail: String {
+    var listenTo: String { text("Listen to", "Escuchar") }
+    var listenToDetail: String {
         text(
-            "Mac audio transcribes what is playing: a call, a video, a voice note",
-            "Audio de la Mac transcribe lo que suena: una llamada, un video, una nota de voz"
+            "A microphone, or what this Mac is playing: a call, a video, a voice note",
+            "Un micrófono, o lo que suena en esta Mac: una llamada, un video, una nota de voz"
         )
     }
+    func automaticInput(_ name: String?) -> String { named(text("Automatic", "Automático"), name) }
+    func defaultInput(_ name: String?) -> String { named(text("System default", "Predeterminado del sistema"), name) }
+    private func named(_ title: String, _ name: String?) -> String { name.map { "\(title) (\($0))" } ?? title }
+    var inputDevices: String { text("Input devices", "Dispositivos de entrada") }
+    var virtualDevices: String { text("Virtual devices", "Dispositivos virtuales") }
+    var systemSound: String { text("System sound", "Sonido del sistema") }
+    /// A headset shares its name with its own microphone, so the name alone is not enough.
+    func soundFrom(_ output: String?) -> String {
+        output.map { text("Sound from \($0)", "Sonido de \($0)") } ?? systemSound
+    }
+    var disconnectedDevice: String { text("Disconnected device", "Dispositivo desconectado") }
     var lowerAudio: String { text("Lower other audio while dictating", "Bajar el resto del audio al dictar") }
     var showStatus: String { text("Show status in the menu bar", "Mostrar estado en la barra de menú") }
+    var showStatusDetail: String {
+        text("Only while the pill is hidden", "Solo cuando la píldora está oculta")
+    }
     var showPill: String { text("Show the pill", "Mostrar la píldora") }
     var pillPosition: String { text("Pill position", "Posición de la píldora") }
     var copyTranscription: String { text("Copy transcription", "Copiar transcripción") }
@@ -56,13 +70,6 @@ struct StatusMenuCopy: Equatable {
         switch mode {
         case .standard: return text("Standard", "Estándar")
         case .live: return text("Live (Beta)", "En vivo (Beta)")
-        }
-    }
-
-    func audioSourceLabel(_ source: AudioSource) -> String {
-        switch source {
-        case .microphone: return text("Microphone", "Micrófono")
-        case .systemAudio: return text("Mac audio", "Audio de la Mac")
         }
     }
 
@@ -163,9 +170,11 @@ enum MenuBarStatusPresentation {
         for state: DictationState,
         language: AppLanguage,
         showsStatus: Bool,
+        showsPill: Bool,
         isLiveSession: Bool
     ) -> String? {
-        guard showsStatus else { return nil }
+        // One place at a time: the menu bar only speaks when the pill is hidden.
+        guard showsStatus, !showsPill else { return nil }
         let spanish = language == .spanish
         switch state {
         case .preparing:
@@ -245,6 +254,7 @@ final class StatusItemController: NSObject {
 
     private let statusItem: NSStatusItem
     private let popup: MenuPopupController
+    private let label: MenuBarLabel
     private var dictationState: DictationState = .idle
     private var isLiveSession = false
 
@@ -261,6 +271,7 @@ final class StatusItemController: NSObject {
         )
         popup = MenuPopupController(model: model)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        label = MenuBarLabel(item: statusItem)
         super.init()
         model.onToggleDictation = { [weak self] in self?.toggleDictation() }
         model.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
@@ -272,21 +283,13 @@ final class StatusItemController: NSObject {
     }
 
     private func configureButton() {
-        if let button = statusItem.button {
-            button.image = NuviBrand.menuBarImage(pointSize: 20)
-            let label = MenuBarStatusPresentation.label(
-                for: dictationState,
-                language: LocalizationStore.shared.language,
-                showsStatus: SettingsStore.shared.showMenuBarStatus,
-                isLiveSession: isLiveSession
-            )
-            button.title = label ?? ""
-            button.imagePosition = label == nil ? .imageOnly : .imageLeft
-            button.imageScaling = .scaleProportionallyUpOrDown
-            button.font = roundedMenuBarFont
-            button.toolTip = "Nuvi"
-            statusItem.length = label == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
-        }
+        label.show(MenuBarStatusPresentation.label(
+            for: dictationState,
+            language: LocalizationStore.shared.language,
+            showsStatus: SettingsStore.shared.showMenuBarStatus,
+            showsPill: SettingsStore.shared.showPill,
+            isLiveSession: isLiveSession
+        ))
     }
 
     func update(state: DictationState, isLiveSession: Bool) {
@@ -300,12 +303,6 @@ final class StatusItemController: NSObject {
 
     func refreshPresentation() {
         configureButton()
-    }
-
-    private var roundedMenuBarFont: NSFont {
-        let base = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-        guard let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
-        return NSFont(descriptor: descriptor, size: base.pointSize) ?? base
     }
 
     @discardableResult

@@ -9,9 +9,12 @@ import Synchronization
 /// tests drive dictation without touching real hardware.
 public struct AudioCaptureConfiguration: Equatable, Sendable {
     public let duckOtherAudio: Bool
+    /// Decided once per capture: a change in Settings belongs to the next one.
+    public let input: AudioInputSelection
 
-    public init(duckOtherAudio: Bool = false) {
+    public init(duckOtherAudio: Bool = false, input: AudioInputSelection = .automatic) {
         self.duckOtherAudio = duckOtherAudio
+        self.input = input
     }
 }
 
@@ -24,7 +27,7 @@ public enum AudioCaptureError: Error, Sendable, Equatable {
 public protocol AudioCapturing: AnyObject, Sendable {
     var onLevel: (@Sendable (Float) -> Void)? { get set }
     var onSpectrum: (@Sendable (AudioSpectrum) -> Void)? { get set }
-    func requestPermission() async -> Bool
+    func requestPermission(for input: AudioInputSelection) async -> Bool
     func start(configuration: AudioCaptureConfiguration) throws -> AsyncStream<AVAudioPCMBuffer>
     func stop()
 }
@@ -579,7 +582,6 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     private let duckingStrategy: AudioDuckingStrategy
     private let outputDucker: OutputAudioDucker?
     private var activeOutputDucking = false
-    private let audioSource: () -> AudioSource
     private let openSystemAudio: () throws -> SystemAudioInput
     private var systemAudio: SystemAudioInput?
     private let controlLock = NSRecursiveLock()
@@ -596,7 +598,6 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride = nil
         duckingStrategy = .smoothOutputVolume
         outputDucker = OutputAudioDucker.shared
-        audioSource = { SettingsStore.shared.audioSource }
         openSystemAudio = { try SystemAudioTap() }
     }
 
@@ -607,7 +608,6 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride = nil
         duckingStrategy = .voiceProcessingIO
         outputDucker = nil
-        audioSource = { .microphone }
         openSystemAudio = { try SystemAudioTap() }
         self.activeSession = activeSession
     }
@@ -618,10 +618,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         inputDeviceOverride: AudioDeviceID? = nil,
         duckingStrategy: AudioDuckingStrategy = .voiceProcessingIO,
         outputDucker: OutputAudioDucker? = nil,
-        audioSource: @escaping () -> AudioSource = { .microphone },
         openSystemAudio: @escaping () throws -> SystemAudioInput = { try SystemAudioTap() }
     ) {
-        self.audioSource = audioSource
         self.openSystemAudio = openSystemAudio
         self.backendFactory = backendFactory
         self.inputDeviceOverride = inputDeviceOverride
@@ -636,9 +634,9 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         controlLock.unlock()
     }
 
-    public func requestPermission() async -> Bool {
-        // The Mac's audio has a permission of its own, asked when the tap opens.
-        if audioSource() == .systemAudio { return true }
+    public func requestPermission(for input: AudioInputSelection) async -> Bool {
+        // The system sound has a permission of its own, asked when the tap opens.
+        if input == .systemAudio { return true }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             return true
@@ -657,12 +655,14 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         stopLocked()
 
         // Turning down the sound that is being transcribed would defeat the purpose.
-        let listensToSystem = audioSource() == .systemAudio
-        let configuration = listensToSystem ? AudioCaptureConfiguration(duckOtherAudio: false) : configuration
+        let listensToSystem = configuration.input == .systemAudio
+        let configuration = AudioCaptureConfiguration(
+            duckOtherAudio: configuration.duckOtherAudio && !listensToSystem, input: configuration.input
+        )
         var backendForCleanup: AudioCaptureBackend?
         let useSmoothVolumeDucking = configuration.duckOtherAudio && duckingStrategy == .smoothOutputVolume
         let backendConfiguration = useSmoothVolumeDucking
-            ? AudioCaptureConfiguration(duckOtherAudio: false)
+            ? AudioCaptureConfiguration(duckOtherAudio: false, input: configuration.input)
             : configuration
         do {
             let selection: (id: AudioDeviceID, uid: String?)
@@ -716,7 +716,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
                     ? AudioCaptureError.nativeDuckingUnavailable(
                         nativeDuckingUnavailableMessage("The audio route changed during startup")
                     )
-                    : AudioCaptureError.microphoneInUse
+                    : captureFailure("The audio route changed during startup", input: configuration.input)
             }
             if useSmoothVolumeDucking {
                 activeOutputDucking = true
@@ -741,8 +741,13 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
                     nativeDuckingUnavailableMessage(String(describing: error))
                 )
             }
-            throw AudioCaptureError.microphoneInUse
+            throw captureFailure(String(describing: error), input: configuration.input)
         }
+    }
+
+    /// Only a microphone can be held by another app.
+    private func captureFailure(_ reason: String, input: AudioInputSelection) -> AudioCaptureError {
+        input == .systemAudio ? SystemAudioTap.unavailable(reason) : .microphoneInUse
     }
 
     public func stop() {
@@ -832,8 +837,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
     private func chosenInputDevice(
         configuration: AudioCaptureConfiguration
     ) throws -> (id: AudioDeviceID, uid: String?) {
-        switch SettingsStore.shared.inputDeviceUID {
-        case "":
+        switch configuration.input {
+        case .automatic:
             // Automatic: prefer built-in so a Bluetooth headset stays in A2DP.
             if let builtIn = AudioInputDevice.builtInInputDeviceID() {
                 NSLog("Nuvi/audio: input=automatic (built-in id=\(builtIn))")
@@ -843,13 +848,15 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
                 return (device, nil)
             }
             throw AudioCaptureError.microphoneUnavailable("No input device is available")
-        case "default":
+        case .systemDefault:
             guard let device = AudioInputDevice.defaultInputDeviceID() else {
                 throw AudioCaptureError.microphoneUnavailable("No system default input device is available")
             }
             NSLog("Nuvi/audio: input=system default (id=\(device))")
             return (device, nil)
-        case let uid:
+        case .systemAudio:
+            throw SystemAudioTap.unavailable("no input device")
+        case let .device(uid):
             if let device = AudioInputDevice.deviceID(forUID: uid) {
                 NSLog("Nuvi/audio: input=pinned uid=\(uid) (id=\(device))")
                 return (device, uid)

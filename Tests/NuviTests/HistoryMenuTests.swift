@@ -106,11 +106,11 @@ final class HistoryMenuTests: XCTestCase {
     func testPreparationStatusUsesNeutralBrandWhileCancellationRemainsAvailable() {
         for language in [AppLanguage.english, .spanish] {
             XCTAssertEqual(MenuBarStatusPresentation.label(
-                for: .preparing, language: language, showsStatus: true, isLiveSession: true
+                for: .preparing, language: language, showsStatus: true, showsPill: false, isLiveSession: true
             ), "Nuvi")
         }
         XCTAssertNil(MenuBarStatusPresentation.label(
-            for: .preparing, language: .english, showsStatus: false, isLiveSession: false
+            for: .preparing, language: .english, showsStatus: false, showsPill: false, isLiveSession: false
         ))
     }
 
@@ -120,6 +120,7 @@ final class HistoryMenuTests: XCTestCase {
                 for: .listening,
                 language: .english,
                 showsStatus: false,
+                showsPill: false,
                 isLiveSession: false
             )
         )
@@ -128,6 +129,7 @@ final class HistoryMenuTests: XCTestCase {
                 for: .idle,
                 language: .english,
                 showsStatus: true,
+                showsPill: false,
                 isLiveSession: false
             )
         )
@@ -136,6 +138,7 @@ final class HistoryMenuTests: XCTestCase {
                 for: .listening,
                 language: .english,
                 showsStatus: true,
+                showsPill: false,
                 isLiveSession: false
             ),
             "Listening…"
@@ -145,6 +148,7 @@ final class HistoryMenuTests: XCTestCase {
                 for: .listening,
                 language: .spanish,
                 showsStatus: true,
+                showsPill: false,
                 isLiveSession: false
             ),
             "Escuchando…"
@@ -154,10 +158,20 @@ final class HistoryMenuTests: XCTestCase {
                 for: .transcribing,
                 language: .spanish,
                 showsStatus: true,
+                showsPill: false,
                 isLiveSession: true
             ),
             "LIVE"
         )
+    }
+
+    /// The pill already shows the state, so the menu bar must not repeat it.
+    func testMenuBarStaysQuietWhileThePillIsVisible() {
+        for state in [DictationState.preparing, .listening, .transcribing, .inserted, .copied] {
+            XCTAssertNil(MenuBarStatusPresentation.label(
+                for: state, language: .english, showsStatus: true, showsPill: true, isLiveSession: false
+            ))
+        }
     }
 
     func testMenuBarUsesOfficialIsologoAtLegibleNativeSize() {

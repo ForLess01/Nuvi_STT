@@ -23,20 +23,26 @@ enum AudioInputDevice {
         let uid: String
         let name: String
         let isBluetooth: Bool
+        /// Made by an app, such as a call or a loopback driver, not by hardware.
+        let isVirtual: Bool
+    }
 
-        var settingsLabel: String {
-            isBluetooth ? "\(name) (Bluetooth — low quality mic)" : name
+    /// All devices that can capture audio, with the names macOS gives them.
+    static func inputDevices() -> [Device] {
+        allDevices().compactMap { device in
+            // Aggregates that belong to this process, such as the system sound tap.
+            guard !isPrivateAggregate(device), hasInputChannels(device),
+                  let uid = stringProperty(device, kAudioDevicePropertyDeviceUID),
+                  let name = stringProperty(device, kAudioObjectPropertyName) else { return nil }
+            return Device(
+                id: device, uid: uid, name: name, isBluetooth: isBluetoothTransport(device),
+                isVirtual: transportType(of: device) == kAudioDeviceTransportTypeVirtual
+            )
         }
     }
 
-    /// All devices that can capture audio, for the Settings picker.
-    static func inputDevices() -> [Device] {
-        allDevices().compactMap { device in
-            guard hasInputChannels(device),
-                  let uid = stringProperty(device, kAudioDevicePropertyDeviceUID),
-                  let name = stringProperty(device, kAudioObjectPropertyName) else { return nil }
-            return Device(id: device, uid: uid, name: name, isBluetooth: isBluetoothTransport(device))
-        }
+    static func name(of device: AudioDeviceID?) -> String? {
+        device.flatMap { stringProperty($0, kAudioObjectPropertyName) }
     }
 
     /// Resolve a saved device UID back to a live device ID, or nil if unplugged.
@@ -199,6 +205,20 @@ enum AudioInputDevice {
         return transport
     }
 
+    private static func isPrivateAggregate(_ device: AudioDeviceID) -> Bool {
+        guard transportType(of: device) == kAudioDeviceTransportTypeAggregate else { return false }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioAggregateDevicePropertyComposition,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var value: Unmanaged<CFDictionary>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr,
+              let composition = value?.takeRetainedValue() as? [String: Any] else { return false }
+        return (composition[kAudioAggregateDeviceIsPrivateKey] as? NSNumber)?.boolValue ?? false
+    }
+
     private static func isBluetoothTransport(_ device: AudioDeviceID) -> Bool {
         let transport = transportType(of: device)
         return transport == kAudioDeviceTransportTypeBluetooth
@@ -237,52 +257,52 @@ enum AudioInputDevice {
     }
 }
 
-/// Live observer for CoreAudio input devices so the Microphone picker updates
-/// automatically when USB microphones or Bluetooth headsets connect/disconnect.
+/// Keeps the input picker current as devices connect, disconnect or become the default.
 @MainActor
 final class AudioInputDeviceMonitor: ObservableObject {
     @Published private(set) var devices: [AudioInputDevice.Device] = []
+    /// What "Automatic", "System default" and the system sound stand for right now.
+    @Published private(set) var automaticName: String?
+    @Published private(set) var defaultInputName: String?
+    @Published private(set) var outputName: String?
     private var listenerBlock: AudioObjectPropertyListenerBlock?
+
+    private nonisolated static let selectors = [
+        kAudioHardwarePropertyDevices,
+        kAudioHardwarePropertyDefaultInputDevice,
+        kAudioHardwarePropertyDefaultOutputDevice
+    ]
 
     init() {
         refresh()
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                self?.refresh()
-            }
+            Task { @MainActor [weak self] in self?.refresh() }
         }
-        let status = AudioObjectAddPropertyListenerBlock(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            DispatchQueue.main,
-            block
-        )
-        if status == noErr {
-            listenerBlock = block
+        for selector in Self.selectors {
+            var address = Self.address(selector)
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
         }
+        listenerBlock = block
     }
 
     func refresh() {
         devices = AudioInputDevice.inputDevices()
+        defaultInputName = AudioInputDevice.name(of: AudioInputDevice.defaultInputDeviceID())
+        automaticName = AudioInputDevice.name(of: AudioInputDevice.builtInInputDeviceID()) ?? defaultInputName
+        outputName = AudioInputDevice.name(of: AudioInputDevice.defaultOutputDeviceID())
     }
 
     deinit {
         guard let block = listenerBlock else { return }
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        _ = AudioObjectRemovePropertyListenerBlock(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            DispatchQueue.main,
-            block
+        for selector in Self.selectors {
+            var address = Self.address(selector)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
+        }
+    }
+
+    private nonisolated static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
         )
     }
 }

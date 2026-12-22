@@ -1,10 +1,13 @@
 import CoreAudio
 import Foundation
 
-/// Where dictation listens.
-public enum AudioSource: String, CaseIterable, Sendable {
-    case microphone
-    /// Whatever the Mac is playing: a call, a video, a voice note.
+/// What dictation listens to.
+public enum AudioInputSelection: Hashable, Sendable {
+    /// The built-in microphone, so a Bluetooth headset keeps its playback quality.
+    case automatic
+    case systemDefault
+    case device(uid: String)
+    /// Whatever this Mac is playing: a call, a video, a voice note.
     case systemAudio
 }
 
@@ -76,9 +79,13 @@ internal final class SystemAudioTap: SystemAudioInput {
     }
 
     private static func unavailable(_ status: OSStatus) -> AudioCaptureError {
+        unavailable("status \(status)")
+    }
+
+    static func unavailable(_ reason: String) -> AudioCaptureError {
         .microphoneUnavailable(tr(
-            "Nuvi could not listen to the Mac's audio (status \(status))",
-            "Nuvi no pudo escuchar el audio de la Mac (estado \(status))"
+            "Nuvi could not listen to the system sound (\(reason))",
+            "Nuvi no pudo escuchar el sonido del sistema (\(reason))"
         ))
     }
 }

@@ -301,7 +301,7 @@ private final class SlowStopAudioCapture: AudioCapturing, @unchecked Sendable {
     private(set) var startCount = 0
     private var stopCount = 0
 
-    func requestPermission() async -> Bool { true }
+    func requestPermission(for input: AudioInputSelection) async -> Bool { true }
 
     func start(configuration: AudioCaptureConfiguration) throws -> AsyncStream<AVAudioPCMBuffer> {
         _ = configuration

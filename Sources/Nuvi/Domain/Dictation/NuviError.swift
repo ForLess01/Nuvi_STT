@@ -33,8 +33,8 @@ public extension NuviError {
     }
 
     /// macOS does not say whether the permission is missing or nothing is playing.
-    static var macAudioSilent: NuviError {
-        NuviError("NUVI-A07", tr("Mac audio is silent: check its permission", "Audio de la Mac en silencio: revisa el permiso"))
+    static var systemAudioSilent: NuviError {
+        NuviError("NUVI-A07", tr("No system sound: check its permission", "Sin sonido del sistema: revisa el permiso"))
     }
 
     // MARK: Transcription (T)

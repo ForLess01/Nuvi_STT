@@ -14,6 +14,9 @@ public final class FerrofluidMicProbe: ObservableObject {
     /// Whether any sound has arrived since the test started.
     @Published public private(set) var heard = false
 
+    /// What the running test listens to.
+    private(set) var input = AudioInputSelection.automatic
+    private let selectedInput: () -> AudioInputSelection
     private let capture: AudioCapturing
     private let control: SerialAudioCaptureControl
     private var sessionID: UUID?
@@ -24,7 +27,11 @@ public final class FerrofluidMicProbe: ObservableObject {
         self.init(capture: AudioCaptureService())
     }
 
-    internal init(capture: AudioCapturing) {
+    internal init(
+        capture: AudioCapturing,
+        input: @escaping () -> AudioInputSelection = { SettingsStore.shared.audioInput }
+    ) {
+        selectedInput = input
         self.capture = capture
         control = SerialAudioCaptureControl(capture: capture)
     }
@@ -37,9 +44,11 @@ public final class FerrofluidMicProbe: ObservableObject {
         guard sessionID == nil else { return }
         let id = UUID()
         sessionID = id
+        input = selectedInput()
+        let input = input
         startupTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let permitted = await capture.requestPermission()
+            let permitted = await capture.requestPermission(for: input)
             guard sessionID == id, !Task.isCancelled else { return }
             guard permitted else {
                 denied = true
@@ -51,7 +60,7 @@ public final class FerrofluidMicProbe: ObservableObject {
             do {
                 let stream = try await control.start(
                     id: id,
-                    configuration: AudioCaptureConfiguration(duckOtherAudio: false),
+                    configuration: AudioCaptureConfiguration(duckOtherAudio: false, input: input),
                     onLevel: { [weak self] level in
                         Task { @MainActor in
                             guard let self, self.sessionID == id else { return }

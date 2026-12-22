@@ -998,10 +998,10 @@ private func makeRouteListenerRegistrations(
         mElement: kAudioObjectPropertyElementMain
     )
 
-    var registrations = [AudioPropertyListenerTarget(
-        objectID: systemObject,
-        address: defaultOutput
-    )]
+    // Without a bound output, a new default output does not concern the capture.
+    var registrations = outputDevice == AudioDeviceID(kAudioObjectUnknown)
+        ? []
+        : [AudioPropertyListenerTarget(objectID: systemObject, address: defaultOutput)]
     for device in [inputDevice, outputDevice] where device != AudioDeviceID(kAudioObjectUnknown) {
         for address in [alive, nominalRate]
         where !registrations.contains(where: { $0.objectID == device && sameAddress($0.address, address) }) {
@@ -1112,10 +1112,10 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
                 throw setupFailure("Could not install the microphone callback (status \(status))")
             }
 
-            if kind == .voiceProcessingIO, let outputDevice {
+            do {
                 try nativeLifecycle.installRouteListeners(
                     inputDevice: inputDevice,
-                    outputDevice: outputDevice,
+                    outputDevice: outputDevice ?? AudioDeviceID(kAudioObjectUnknown),
                     // Keep validation alive after the service releases its
                     // backend local. Native listener removal breaks ownership;
                     // failed removals retain only a deactivated callback.
@@ -1130,6 +1130,7 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
                                 try self.verifyCurrentDevices(stage: "route notification")
                                 try self.verifyDeviceAvailability()
                                 try self.verifyEffectiveFormats(stage: "route notification")
+                                try self.verifyHardwareRate()
                                 return false
                             } catch {
                                 self.routeInvalidated = true
@@ -1142,6 +1143,9 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
                         if incompatible { nativeLifecycle.requestCurrentCaptureCleanup() }
                     }
                 )
+            } catch where kind == .hal {
+                // Plain capture works without the warning; it only loses the clean ending.
+                NSLog("Nuvi/audio: device changes will not be noticed: %@", String(describing: error))
             }
         }
     }
@@ -1270,6 +1274,18 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
             outputClientFormat: outputSnapshot,
             maximumFramesPerSlice: effectiveMaximum
         )
+    }
+
+    /// A HAL unit does not convert sample rates: after a change, speech would arrive
+    /// too fast or too slow. Ending the capture keeps what was already said.
+    private func verifyHardwareRate() throws {
+        guard kind == .hal else { return }
+        let hardware = try readFormat(
+            scope: kAudioUnitScope_Input, element: 1, label: "input hardware", stage: "route notification"
+        )
+        guard hardware.mSampleRate == expectedInputClientFormat.mSampleRate else {
+            throw setupFailure("The input device changed its sample rate to \(hardware.mSampleRate)")
+        }
     }
 
     private func readFormat(

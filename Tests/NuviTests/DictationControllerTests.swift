@@ -82,7 +82,7 @@ final class DictationControllerTests: XCTestCase {
     }
 
     /// Denied permission and nothing playing both arrive as pure silence.
-    func testSilentMacAudioExplainsWhatToCheck() async throws {
+    func testSilentSystemSoundExplainsWhatToCheck() async throws {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
         engine.events = [.final("")]
@@ -92,13 +92,36 @@ final class DictationControllerTests: XCTestCase {
                                             vocabulary: VocabularyStore(),
                                             modes: ModesStore(),
                                             textInjector: FakeTextInjector(),
-                                            audioSource: { .systemAudio })
+                                            audioInput: { .systemAudio })
 
         controller.start()
-        XCTAssertEqual(controller.audioSource, .systemAudio)
-        await waitUntil { controller.state == .notice(NuviError.macAudioSilent.display) }
-        XCTAssertEqual(controller.state, .notice(NuviError.macAudioSilent.display))
-        XCTAssertTrue(NuviError.macAudioSilent.display.contains("NUVI-A07"))
+        XCTAssertNotNil(controller.systemAudioName)
+        await waitUntil { controller.state == .notice(NuviError.systemAudioSilent.display) }
+        XCTAssertEqual(controller.state, .notice(NuviError.systemAudioSilent.display))
+        XCTAssertTrue(NuviError.systemAudioSilent.display.contains("NUVI-A07"))
+    }
+
+    /// The pill, the permission and the capture must agree on what is being heard.
+    func testInputChangedWhileStartingBelongsToTheNextDictation() async throws {
+        let audio = FakeAudioCapture()
+        audio.holdPermission = true
+        var selected = AudioInputSelection.systemAudio
+        let controller = DictationController(audio: audio,
+                                            engine: FakeEngine(),
+                                            history: HistoryStore(),
+                                            vocabulary: VocabularyStore(),
+                                            modes: ModesStore(),
+                                            textInjector: FakeTextInjector(),
+                                            audioInput: { selected })
+        controller.start()
+        await waitUntil { audio.permissionRequestCount == 1 }
+        selected = .device(uid: "usb-mic")
+        audio.releasePermission()
+        await waitUntil { audio.configurations.count == 1 }
+        XCTAssertEqual(audio.permissionInputs, [.systemAudio])
+        XCTAssertEqual(audio.configurations.map(\.input), [.systemAudio])
+        XCTAssertNotNil(controller.systemAudioName)
+        controller.cancel()
     }
 
     func testEmptyTranscriptShowsCodedNoticeInsteadOfSilence() async throws {
@@ -1424,7 +1447,11 @@ private final class FakeAudioCapture: AudioCapturing, @unchecked Sendable {
     private var continuation: AsyncStream<AVAudioPCMBuffer>.Continuation?
     private var permissionContinuation: CheckedContinuation<Bool, Never>?
 
-    func requestPermission() async -> Bool {
+    private var _permissionInputs: [AudioInputSelection] = []
+    var permissionInputs: [AudioInputSelection] { lock.withLock { _permissionInputs } }
+
+    func requestPermission(for input: AudioInputSelection) async -> Bool {
+        lock.withLock { _permissionInputs.append(input) }
         if holdPermission {
             return await withCheckedContinuation { continuation in
                 lock.withLock {

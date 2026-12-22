@@ -189,24 +189,26 @@ private struct QuickSettingsPage: View {
                 .fixedSize()
             }
             .help(copy.translationDetail)
-            row(copy.audioSource) {
-                Picker(copy.audioSource, selection: $model.audioSource) {
-                    ForEach(AudioSource.allCases, id: \.self) { Text(copy.audioSourceLabel($0)).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
+            row(copy.listenTo) {
+                AudioInputPicker(selection: $model.audioInput, copy: copy)
+                    .labelsHidden()
+                    .frame(maxWidth: 220, alignment: .trailing)
             }
-            .help(copy.audioSourceDetail)
+            .help(copy.listenToDetail)
             toggle(copy.lowerAudio, $model.ducksAudio)
-                .disabled(model.audioSource == .systemAudio)
-                .opacity(model.audioSource == .systemAudio ? 0.4 : 1)
-            toggle(copy.showStatus, $model.showsMenuBarStatus)
+                .disabled(model.audioInput == .systemAudio)
+                .opacity(model.audioInput == .systemAudio ? 0.4 : 1)
             toggle(copy.showPill, $model.showsPill)
             row(copy.pillPosition) {
                 PillPositionPicker(selection: $model.pillPosition)
             }
             .disabled(!model.showsPill)
             .opacity(model.showsPill ? 1 : 0.4)
+            // The pill already shows the state; the menu bar only stands in for it.
+            toggle(copy.showStatus, $model.showsMenuBarStatus)
+                .help(copy.showStatusDetail)
+                .disabled(model.showsPill)
+                .opacity(model.showsPill ? 0.4 : 1)
         }
         .padding(.horizontal, 6)
     }

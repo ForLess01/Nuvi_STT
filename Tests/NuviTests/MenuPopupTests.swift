@@ -91,14 +91,14 @@ final class MenuPopupTests: XCTestCase {
 
         model.translationTarget = .englishUK
         model.ducksAudio = false
-        model.audioSource = .systemAudio
+        model.audioInput = .device(uid: "usb-mic")
         model.showsPill = false
         model.showsMenuBarStatus = false
         model.pillPosition = .bottomCenter
 
         XCTAssertEqual(settings.translationTarget, .englishUK)
         XCTAssertFalse(settings.duckAudioDuringDictation)
-        XCTAssertEqual(settings.audioSource, .systemAudio)
+        XCTAssertEqual(settings.audioInput, .device(uid: "usb-mic"))
         XCTAssertFalse(settings.showPill)
         XCTAssertFalse(settings.showMenuBarStatus)
         XCTAssertEqual(settings.pillPosition, .bottomCenter)
@@ -175,6 +175,15 @@ final class MenuPopupTests: XCTestCase {
             in: screen.offsetBy(dx: -1_440, dy: 0)
         )
         XCTAssertEqual(secondary.minX, -1_432)
+    }
+
+    /// A headset is an input and an output with the same name.
+    func testSoundOfAHeadsetIsNotConfusedWithItsMicrophone() {
+        for (language, expected) in [(AppLanguage.english, "Sound from WH-1000XM4"), (.spanish, "Sonido de WH-1000XM4")] {
+            let copy = StatusMenuCopy(language: language)
+            XCTAssertEqual(copy.soundFrom("WH-1000XM4"), expected)
+            XCTAssertEqual(copy.soundFrom(nil), copy.systemSound)
+        }
     }
 
     func testPopupNeverActivatesNuviAndHostsItsViewInAContainer() {

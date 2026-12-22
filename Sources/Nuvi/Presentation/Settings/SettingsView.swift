@@ -224,9 +224,7 @@ private struct ConfigurationPanel: View {
     @State private var locale = SettingsStore.shared.localeIdentifier
     @State private var restoreClipboard = SettingsStore.shared.restoreClipboard
     @State private var saveHistory = SettingsStore.shared.saveHistory
-    @State private var audioSource = SettingsStore.shared.audioSource
-    @State private var inputDeviceUID = SettingsStore.shared.inputDeviceUID
-    @StateObject private var deviceMonitor = AudioInputDeviceMonitor()
+    @State private var audioInput = SettingsStore.shared.audioInput
     @State private var launchAtLogin = (SMAppService.mainApp.status == .enabled)
     @State private var launchAtLoginStatus = SMAppService.mainApp.status
     @State private var launchAtLoginError: String?
@@ -351,49 +349,19 @@ private struct ConfigurationPanel: View {
                     }
                 }
                 RowDivider()
-                SettingRow(title: StatusMenuCopy(language: loc.language).audioSource,
-                           subtitle: audioSource == .systemAudio
-                               ? tr("macOS asks for permission the first time. If nothing is transcribed, allow Nuvi under Screen & System Audio Recording.",
-                                    "macOS pide permiso la primera vez. Si no se transcribe nada, autoriza a Nuvi en Grabación de pantalla y audio del sistema.")
-                               : StatusMenuCopy(language: loc.language).audioSourceDetail) {
+                SettingRow(title: StatusMenuCopy(language: loc.language).listenTo, subtitle: inputSubtitle) {
                     HStack(spacing: 8) {
-                        if audioSource == .systemAudio {
+                        if audioInput == .systemAudio {
                             Button(tr("Permission…", "Permiso…")) {
                                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
                             }
                             .controlSize(.small)
                         }
-                        Picker("", selection: $audioSource) {
-                            ForEach(AudioSource.allCases, id: \.self) {
-                                Text(StatusMenuCopy(language: loc.language).audioSourceLabel($0)).tag($0)
-                            }
-                        }
-                        .settingPicker()
-                        .onChange(of: audioSource) { _, new in SettingsStore.shared.audioSource = new }
+                        AudioInputPicker(selection: $audioInput, copy: StatusMenuCopy(language: loc.language))
+                            .settingPicker()
+                            .onChange(of: audioInput) { _, new in SettingsStore.shared.audioInput = new }
                     }
                 }
-                RowDivider()
-                SettingRow(title: tr("Microphone", "Micrófono"),
-                           subtitle: tr("Automatic preserves Bluetooth playback; explicit selection uses that device", "Automático preserva el audio Bluetooth; una selección explícita usa ese dispositivo")) {
-                    Picker("", selection: $inputDeviceUID) {
-                        Text(tr("Automatic (built-in)", "Automático (integrado)")).tag("")
-                        Text(tr("System default", "Predeterminado del sistema")).tag("default")
-                        if !deviceMonitor.devices.isEmpty {
-                            Divider()
-                            ForEach(deviceMonitor.devices) { Text($0.settingsLabel).tag($0.uid) }
-                        }
-                        if !inputDeviceUID.isEmpty,
-                           inputDeviceUID != "default",
-                           !deviceMonitor.devices.contains(where: { $0.uid == inputDeviceUID }) {
-                            Divider()
-                            Text(tr("Disconnected device", "Dispositivo desconectado")).tag(inputDeviceUID)
-                        }
-                    }
-                    .settingPicker()
-                    .onChange(of: inputDeviceUID) { _, new in SettingsStore.shared.inputDeviceUID = new }
-                }
-                .disabled(audioSource == .systemAudio)
-                .opacity(audioSource == .systemAudio ? 0.4 : 1)
             }
 
             SectionHeader(text: tr("Behavior", "Comportamiento"))
@@ -466,7 +434,7 @@ private struct ConfigurationPanel: View {
         .onReceive(NotificationCenter.default.publisher(for: .nuviOutputPreferencesDidChange)) { _ in
             deliveryMode = SettingsStore.shared.dictationDeliveryMode
             translationTarget = SettingsStore.shared.translationTarget
-            audioSource = SettingsStore.shared.audioSource
+            audioInput = SettingsStore.shared.audioInput
         }
         .onReceive(NotificationCenter.default.publisher(for: .nuviTranscriptionConfigurationDidChange)) { _ in
             engine = SettingsStore.shared.enginePreference
@@ -481,7 +449,6 @@ private struct ConfigurationPanel: View {
     }
 
     private func syncSystemState() {
-        deviceMonitor.refresh()
         engine = SettingsStore.shared.enginePreference
         selectedModelID = SettingsStore.shared.selectedModelID
         launchAtLoginStatus = SMAppService.mainApp.status
@@ -505,6 +472,14 @@ private struct ConfigurationPanel: View {
             return
         }
         SettingsStore.shared.dictationDeliveryMode = mode
+    }
+
+    private var inputSubtitle: String {
+        audioInput == .systemAudio
+            ? tr("macOS asks for permission the first time. If nothing is transcribed, allow Nuvi under Screen & System Audio Recording.",
+                 "macOS pide permiso la primera vez. Si no se transcribe nada, autoriza a Nuvi en Grabación de pantalla y audio del sistema.")
+            : tr("Automatic keeps your Bluetooth headphones at full quality; their own microphone lowers it",
+                 "Automático mantiene la calidad de tus auriculares Bluetooth; usar su micrófono la reduce")
     }
 
     private var launchAtLoginSubtitle: String {
@@ -570,8 +545,8 @@ private struct AppearancePanel: View {
                 SettingRow(
                     title: tr("Show status in menu bar", "Mostrar estado en la barra de menú"),
                     subtitle: tr(
-                        "Expand the isologo with Listening, LIVE, and completion states",
-                        "Expande el isologo con estados de Escuchando, LIVE y finalización"
+                        "Only while the pill is hidden: Listening, LIVE and the result",
+                        "Solo cuando la píldora está oculta: Escuchando, LIVE y el resultado"
                     )
                 ) {
                     Toggle("", isOn: $showMenuBarStatus)
@@ -580,6 +555,8 @@ private struct AppearancePanel: View {
                             SettingsStore.shared.showMenuBarStatus = value
                         }
                 }
+                .disabled(showPill)
+                .opacity(showPill ? 0.4 : 1)
             }
 
             SectionHeader(text: tr("Pill Placement", "Ubicación de la píldora"))
@@ -695,7 +672,7 @@ private struct AppearancePanel: View {
             }
             .buttonStyle(.bordered)
 
-            if mic.active, !mic.heard, SettingsStore.shared.audioSource == .systemAudio {
+            if mic.active, !mic.heard, mic.input == .systemAudio {
                 Text(tr("Play something on this Mac. If it stays still,\ncheck Nuvi's system audio permission.",
                         "Reproduce algo en esta Mac. Si no se mueve,\nrevisa el permiso de audio del sistema."))
                     .font(.system(size: 10))
@@ -988,7 +965,7 @@ private struct AccessibilityStatus: View {
 private struct SoundPanel: View {
     @State private var enabled = SettingsStore.shared.soundEffects
     @State private var duckAudio = SettingsStore.shared.duckAudioDuringDictation
-    @State private var audioSource = SettingsStore.shared.audioSource
+    @State private var audioInput = SettingsStore.shared.audioInput
     @ObservedObject private var loc = LocalizationStore.shared
 
     var body: some View {
@@ -1018,8 +995,8 @@ private struct SoundPanel: View {
                         }
                 }
                 // Nuvi never turns down the audio it is transcribing.
-                .disabled(audioSource == .systemAudio)
-                .opacity(audioSource == .systemAudio ? 0.4 : 1)
+                .disabled(audioInput == .systemAudio)
+                .opacity(audioInput == .systemAudio ? 0.4 : 1)
             }
 
             SectionHeader(text: tr("Sound Mapping", "Asignación de sonidos"))
@@ -1032,7 +1009,7 @@ private struct SoundPanel: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .nuviOutputPreferencesDidChange)) { _ in
             duckAudio = SettingsStore.shared.duckAudioDuringDictation
-            audioSource = SettingsStore.shared.audioSource
+            audioInput = SettingsStore.shared.audioInput
         }
     }
 }

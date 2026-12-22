@@ -76,7 +76,7 @@ struct PillView: View {
     /// they end with.
     private var truncation: Text.TruncationMode {
         switch controller.state {
-        case .listening, .transcribing: return .head
+        case .listening, .transcribing: return controller.transcript.isEmpty ? .tail : .head
         case .notice, .error: return .middle
         case .idle, .preparing, .inserted, .copied: return .tail
         }
@@ -112,7 +112,7 @@ struct PillView: View {
 
     private var stateLabel: String {
         PillDisplayText.stateLabel(
-            for: controller.state, source: controller.audioSource, language: localization.language
+            for: controller.state, systemAudioName: controller.systemAudioName, language: localization.language
         )
     }
 }
@@ -157,14 +157,14 @@ private struct PillMist: View {
 
 enum PillDisplayText {
     static func stateLabel(
-        for state: DictationState, source: AudioSource = .microphone, language: AppLanguage
+        for state: DictationState, systemAudioName: String? = nil, language: AppLanguage
     ) -> String {
         let spanish = language == .spanish
         switch state {
+        case .listening where systemAudioName != nil:
+            return (spanish ? "Escuchando " : "Listening to ") + (systemAudioName ?? "") + "…"
         case .idle: return "Nuvi"
         case .preparing: return spanish ? "Preparando…" : "Preparing…"
-        case .listening where source == .systemAudio:
-            return spanish ? "Escuchando la Mac…" : "Listening to the Mac…"
         case .listening: return spanish ? "Escuchando…" : "Listening…"
         case .transcribing: return spanish ? "Transcribiendo…" : "Transcribing…"
         case .inserted: return spanish ? "Insertado" : "Inserted"
