@@ -72,8 +72,7 @@ struct ModelCardView: View {
                 actionButton
             }
             
-            Divider()
-                .background(NuviPalette.softWhite.opacity(0.1))
+            Rectangle().fill(NuviTheme.separator).frame(height: 1)
             
             // Estadísticas: Precisión y Velocidad en barras
             VStack(spacing: 12) {
@@ -123,20 +122,11 @@ struct ModelCardView: View {
         }
         .padding(16)
         .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(NuviPalette.softWhite.opacity(0.03))
-                .background(NuviPalette.charcoal.opacity(0.2))
+            RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous).fill(NuviTheme.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(
-                    LinearGradient(
-                        colors: [NuviPalette.softWhite.opacity(0.1), Color.clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
+            RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous)
+                .strokeBorder(isActive ? NuviPalette.lavender.opacity(0.5) : NuviTheme.cardStroke, lineWidth: 1)
         )
     }
     
