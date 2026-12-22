@@ -2,69 +2,14 @@ import XCTest
 @testable import Nuvi
 
 final class PillViewTests: XCTestCase {
-    func testPreparationOverridesStaleTranscriptAndDoesNotClaimLiveRecording() {
-        XCTAssertEqual(
-            PillDisplayText.resolve(
-                state: .preparing, transcript: "stale preview", stateLabel: "Preparing…", isLiveSession: true
-            ), "Preparing…"
-        )
-    }
-
-    func testInsertedStateAlwaysOverridesAStaleTranscript() {
-        XCTAssertEqual(
-            PillDisplayText.resolve(
-                state: .inserted,
-                transcript: "This text must never appear beside the check",
-                stateLabel: "Inserted"
-            ),
-            "Inserted"
-        )
-    }
-
-    func testCopiedStateAlwaysOverridesAStaleTranscript() {
-        XCTAssertEqual(
-            PillDisplayText.resolve(
-                state: .copied,
-                transcript: "This text must never appear beside the check",
-                stateLabel: "Copied"
-            ),
-            "Copied"
-        )
-    }
-
-    func testActiveTranscriptionStillShowsItsPreview() {
-        XCTAssertEqual(
-            PillDisplayText.resolve(
-                state: .listening,
-                transcript: "Live preview",
-                stateLabel: "Listening…"
-            ),
-            "Live preview"
-        )
-    }
-
-    func testLiveListeningAlwaysShowsLiveInsteadOfTranscript() {
-        XCTAssertEqual(
-            PillDisplayText.resolve(
-                state: .listening,
-                transcript: "This partial must stay out of the pill",
-                stateLabel: "Listening…",
-                isLiveSession: true
-            ),
-            "LIVE"
-        )
-    }
-
-    func testLiveTranscribingAlwaysShowsLiveInsteadOfTranscript() {
-        XCTAssertEqual(
-            PillDisplayText.resolve(
-                state: .transcribing,
-                transcript: "This final must stay out of the pill",
-                stateLabel: "Transcribing…",
-                isLiveSession: true
-            ),
-            "LIVE"
-        )
+    func testThePillShowsTheStateAndLiveOnlyWhileItListens() {
+        for state in [DictationState.listening, .transcribing] {
+            XCTAssertEqual(PillDisplayText.resolve(state: state, stateLabel: "state"), "state")
+            XCTAssertEqual(PillDisplayText.resolve(state: state, stateLabel: "state", isLiveSession: true), "LIVE")
+        }
+        for state in [DictationState.preparing, .inserted, .copied] {
+            XCTAssertEqual(PillDisplayText.resolve(state: state, stateLabel: "state", isLiveSession: true), "state")
+        }
     }
 
     func testStateLabelsAreLocalizedInEnglishAndSpanish() {
@@ -85,5 +30,10 @@ final class PillViewTests: XCTestCase {
         XCTAssertEqual(label(.listening, .english), "Listening to Spotify…")
         XCTAssertEqual(label(.listening, .spanish), "Escuchando Spotify…")
         XCTAssertEqual(label(.transcribing, .english), "Transcribing…")
+        for (language, text) in [(AppLanguage.english, "Listening to"), (.spanish, "Escuchando")] {
+            XCTAssertEqual(PillDisplayText.stateLabel(
+                for: .listening, playbackName: "Spotify", showsAppIcon: true, language: language
+            ), text, "The icon follows")
+        }
     }
 }

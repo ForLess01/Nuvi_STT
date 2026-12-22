@@ -235,15 +235,6 @@ final class AppEnvironment {
                 self.statusItem.update(state: self.controller.state, isLiveSession: isLiveSession)
             }
             .store(in: &cancellables)
-
-        // Grow the pill as the transcript streams in.
-        controller.$transcript
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                guard SettingsStore.shared.showPill else { return }
-                self?.pill.resizeToContent()
-            }
-            .store(in: &cancellables)
     }
 
     private func observePresentationPreferences() {

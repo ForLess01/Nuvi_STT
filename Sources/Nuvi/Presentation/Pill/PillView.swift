@@ -11,9 +11,9 @@ struct PillView: View {
     var body: some View {
         HStack(spacing: 12) {
             ferrofluidCircle
-            HStack(spacing: 8) {
-                if isActive, let app = controller.playingApp { AppBadge(bundleID: app) }
+            HStack(spacing: 7) {
                 label
+                if controller.state == .listening, let app = controller.playingApp { AppBadge(bundleID: app) }
             }
             if controller.state == .listening, let clock = controller.clock { PillClock(clock: clock) }
         }
@@ -67,22 +67,19 @@ struct PillView: View {
             .animation(completionTransition, value: isCompleted)
     }
 
+    /// What is heard never appears here: it goes to the document.
     private var displayText: String {
         PillDisplayText.resolve(
-            state: controller.state,
-            transcript: controller.transcript,
-            stateLabel: stateLabel,
-            isLiveSession: controller.isLiveSession
+            state: controller.state, stateLabel: stateLabel,
+            isLiveSession: controller.isLiveSession && controller.playbackName == nil
         )
     }
 
-    /// Dictation keeps its latest words visible, and messages keep the error code
-    /// they end with.
+    /// Messages keep the error code they end with.
     private var truncation: Text.TruncationMode {
         switch controller.state {
-        case .listening, .transcribing: return controller.transcript.isEmpty ? .tail : .head
         case .notice, .error: return .middle
-        case .idle, .preparing, .inserted, .copied: return .tail
+        case .idle, .preparing, .listening, .transcribing, .inserted, .copied: return .tail
         }
     }
 
@@ -91,19 +88,12 @@ struct PillView: View {
         controller.state == .listening && !reduceMotion ? controller.spectrum : .zero
     }
 
-    /// Waiting states read quieter than the transcript and the outcome.
+    /// Waiting states read quieter than the outcome.
     private var isWaiting: Bool {
         switch controller.state {
-        case .listening, .transcribing: return !controller.isLiveSession && controller.transcript.isEmpty
+        case .listening, .transcribing: return !controller.isLiveSession
         case .idle, .preparing: return true
         case .inserted, .copied, .notice, .error: return false
-        }
-    }
-
-    private var isActive: Bool {
-        switch controller.state {
-        case .preparing, .listening, .transcribing: return true
-        case .idle, .inserted, .copied, .notice, .error: return false
         }
     }
 
@@ -124,8 +114,8 @@ struct PillView: View {
     private var stateLabel: String {
         PillDisplayText.stateLabel(
             for: controller.state,
-            // The icon already says which app it is.
-            playbackName: controller.playingApp == nil ? controller.playbackName : nil,
+            playbackName: controller.playbackName,
+            showsAppIcon: controller.playingApp != nil,
             language: localization.language
         )
     }
@@ -206,10 +196,12 @@ private struct PillMist: View {
 
 enum PillDisplayText {
     static func stateLabel(
-        for state: DictationState, playbackName: String? = nil, language: AppLanguage
+        for state: DictationState, playbackName: String? = nil, showsAppIcon: Bool = false, language: AppLanguage
     ) -> String {
         let spanish = language == .spanish
         switch state {
+        // The icon comes next and says which app it is.
+        case .listening where showsAppIcon: return spanish ? "Escuchando" : "Listening to"
         case .listening where playbackName != nil:
             return (spanish ? "Escuchando " : "Listening to ") + (playbackName ?? "") + "…"
         case .idle: return "Nuvi"
@@ -222,25 +214,10 @@ enum PillDisplayText {
         case .error(let message): return message
         }
     }
-    static func resolve(
-        state: DictationState,
-        transcript: String,
-        stateLabel: String,
-        isLiveSession: Bool = false
-    ) -> String {
-        // Preparation and completion are semantic UI, not transcription preview. Published
-        // state and transcript changes can render on separate SwiftUI passes,
-        // so completion must win even if the previous transcript is still
-        // observable for one frame.
+    static func resolve(state: DictationState, stateLabel: String, isLiveSession: Bool = false) -> String {
         switch state {
-        case .preparing, .inserted, .copied:
-            return stateLabel
-        case .listening where isLiveSession:
-            return "LIVE"
-        case .transcribing where isLiveSession:
-            return "LIVE"
-        default:
-            return transcript.isEmpty ? stateLabel : transcript
+        case .listening where isLiveSession, .transcribing where isLiveSession: return "LIVE"
+        default: return stateLabel
         }
     }
 }
