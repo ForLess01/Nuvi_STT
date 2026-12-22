@@ -28,7 +28,8 @@ public protocol TranscriptionEngine: AnyObject, Sendable {
     ) -> AsyncThrowingStream<TranscriptionEvent, Error>
 
     /// Consume microphone buffers while optionally favoring an incremental
-    /// recognition path. Engines that are already streaming can keep their
+    /// recognition path for text that is inserted while it is spoken. Without it an
+    /// engine may still emit partials for display. Engines that are already streaming can keep their
     /// normal implementation; batch engines may opt into a live adapter.
     func transcribe(
         _ audio: AsyncStream<AVAudioPCMBuffer>,

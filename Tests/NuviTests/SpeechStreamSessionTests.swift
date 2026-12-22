@@ -88,6 +88,78 @@ final class SpeechStreamSessionTests: XCTestCase {
         }
     }
 
+    func testWordsAreReportedWhileTheAudioIsStillArriving() async throws {
+        let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        let output = SpeechStreamSessions.incremental(
+            audio: audio, hypotheses: .latest, minimumSamples: 2, cadence: 1
+        ) { "\($0.count) samples" }
+        var events = output.makeAsyncIterator()
+        input.yield(makeBuffer(1))
+        input.yield(makeBuffer(1))
+        guard case .partial(let early)? = try await events.next() else { return XCTFail("No early text") }
+        XCTAssertEqual(early, "2 samples")
+        input.yield(makeBuffer(1))
+        input.finish()
+        var final = ""
+        while let event = try await events.next() { if case .final(let text) = event { final = text } }
+        XCTAssertEqual(final, "3 samples", "The final text covers the whole recording")
+    }
+
+    func testLongDictationsKeepEachHypothesisShort() async throws {
+        let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        let sizes = SampleCounts()
+        let output = SpeechStreamSessions.incremental(
+            audio: audio, hypotheses: .latest, minimumSamples: 2, cadence: 1, segmentSamples: 8
+        ) { samples in await sizes.add(samples.count); return "x" }
+        let consumer = Task { for try await _ in output {} }
+        for _ in 0..<60 { input.yield(makeBuffer(1)); try await Task.sleep(for: .milliseconds(2)) }
+        input.finish()
+        try await consumer.value
+        let counts = await sizes.values
+        XCTAssertEqual(counts.last, 60)
+        XCTAssertGreaterThan(counts.count, 10)
+        XCTAssertLessThan(try XCTUnwrap(counts.dropLast().max()), 30)
+    }
+
+    func testARecordingThatReachesTheLimitIsDelivered() async throws {
+        let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        for _ in 0..<9 { input.yield(makeBuffer(1)) }
+        // The input stays open, as a microphone would.
+        var final = ""
+        for try await event in SpeechStreamSessions.incremental(
+            audio: audio, hypotheses: .none, maximumSamples: 5, decode: { "\($0.count) samples" }
+        ) { if case .final(let text) = event { final = text } }
+        XCTAssertEqual(final, "5 samples")
+    }
+
+    func testAFailedPreviewDoesNotCostTheDictation() async throws {
+        let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        let output = SpeechStreamSessions.incremental(
+            audio: audio, hypotheses: .latest, minimumSamples: 1, cadence: 1
+        ) { if $0.count < 3 { throw CleanupFailure.finish }; return "all" }
+        for _ in 0..<3 { input.yield(makeBuffer(1)) }
+        input.finish()
+        var final = ""
+        for try await event in output { if case .final(let text) = event { final = text } }
+        XCTAssertEqual(final, "all")
+    }
+
+    func testLiveOnlyGetsWordsThatNoLongerChange() {
+        var settled = SettledWords()
+        XCTAssertNil(settled.update(with: "Ola"))
+        XCTAssertNil(settled.update(with: "Hola esta"))
+        XCTAssertEqual(settled.update(with: "Hola, esta es"), "Hola, esta")
+        XCTAssertNil(settled.update(with: "Cola, esta es"), "What was given is not taken back")
+        XCTAssertEqual(settled.update(with: "Cola, esta es una"), "Hola, esta es")
+    }
+
+    func testSegmentsAreSplitAtAPause() {
+        var samples = [Float](repeating: 0.5, count: 100)
+        for index in 70..<80 { samples[index] = 0 }
+        let end = SpeechStreamSessions.pause(in: samples, keeping: 10, window: 10)
+        XCTAssertTrue((70...80).contains(end), "\(end)")
+    }
+
     func testWhisperEmptySessionPreservesNoAudioError() async {
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
         input.finish()
@@ -158,4 +230,9 @@ private enum CleanupFailure: Error { case finish, limit, cancelled }
 private actor CleanupProbe {
     private(set) var count = 0
     func cleaned() { count += 1 }
+}
+
+private actor SampleCounts {
+    private(set) var values: [Int] = []
+    func add(_ count: Int) { values.append(count) }
 }
