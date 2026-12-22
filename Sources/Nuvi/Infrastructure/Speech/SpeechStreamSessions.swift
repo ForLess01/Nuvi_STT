@@ -87,7 +87,7 @@ enum SpeechStreamSessions {
         audio: AsyncStream<AVAudioPCMBuffer>,
         reportingPartials: Bool,
         minimumSamples: Int = 16_000,
-        cadence: Int = 8_000,
+        cadence: Int = 4_800,
         segmentSamples: Int = 14 * 16_000,
         decode: @escaping @Sendable ([Float]) async throws -> [HeardWord]
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {

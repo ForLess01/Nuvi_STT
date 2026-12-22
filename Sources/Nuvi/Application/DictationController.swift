@@ -566,8 +566,10 @@ public final class DictationController: ObservableObject {
 
     /// People stop while they say the last word, and the audio arrives a little later.
     private enum Ending {
-        static let quiet: TimeInterval = 0.3
-        static let longest: TimeInterval = 0.6
+        static let quiet: TimeInterval = 0.2
+        static let longest: TimeInterval = 0.5
+        /// Music never goes quiet, and nobody is finishing a word: this is what the model needs.
+        static let longestPlayback: TimeInterval = 0.3
         static let soundThreshold: Float = 0.07
     }
 
@@ -575,7 +577,7 @@ public final class DictationController: ObservableObject {
         guard let lastSoundAt else { return false }
         let now = Date()
         return now.timeIntervalSince(lastSoundAt) < Ending.quiet
-            && now.timeIntervalSince(requested) < Ending.longest
+            && now.timeIntervalSince(requested) < (playbackName == nil ? Ending.longest : Ending.longestPlayback)
     }
 
     /// The sound comes after the capture, or the microphone would hear it.

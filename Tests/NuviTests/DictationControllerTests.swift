@@ -171,10 +171,29 @@ final class DictationControllerTests: XCTestCase {
         }
     }
 
-    private func makeListeningController(_ audio: FakeAudioCapture) async -> DictationController {
+    /// Music never goes quiet, so an app is heard only as long as the model needs.
+    func testStoppingWhileAnAppPlaysWaitsLess() async {
+        let audio = FakeAudioCapture()
+        let controller = await makeListeningController(audio, input: .app(bundleID: "com.apple.finder"))
+        audio.onLevel?(0.4)
+        await waitUntil { controller.level == 0.4 }
+        controller.stop()
+        let requested = Date()
+        while !audio.controlEvents.contains("stop"), Date().timeIntervalSince(requested) < 2 {
+            audio.onLevel?(0.4)
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertGreaterThan(Date().timeIntervalSince(requested), 0.25)
+        XCTAssertLessThan(Date().timeIntervalSince(requested), 0.48)
+        controller.cancel()
+    }
+
+    private func makeListeningController(
+        _ audio: FakeAudioCapture, input: AudioInputSelection = .automatic
+    ) async -> DictationController {
         let controller = DictationController(audio: audio, engine: FakeEngine(), history: HistoryStore(),
                                              vocabulary: VocabularyStore(), modes: ModesStore(),
-                                             textInjector: FakeTextInjector(), listeningTimer: { .off })
+                                             textInjector: FakeTextInjector(), audioInput: { input }, listeningTimer: { .off })
         controller.start()
         await waitUntil { controller.state == .listening }
         return controller
