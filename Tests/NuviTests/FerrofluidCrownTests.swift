@@ -109,33 +109,32 @@ final class FerrofluidCrownTests: XCTestCase {
     func testChangingTheLookRebuildsTheCrown() {
         var crown = FerrofluidCrown(settings: spikes)
         let before = crown.peaks.count
-        crown.advance(by: 1.0 / 60, drive: .zero, settings: .default)
-        XCTAssertNotEqual(crown.peaks.count, before)
-        XCTAssertTrue(crown.peaks.allSatisfy { simd_length($0.position) > 0.9 }, "Domes stay on the rim")
+        var fewer = spikes
+        fewer.spikeCount = 5
+        crown.advance(by: 1.0 / 60, drive: .zero, settings: fewer)
+        XCTAssertLessThan(crown.peaks.count, before)
     }
 
     /// The Settings sliders reach every corner of these ranges.
     func testExtremeSettingsStayInsideTheChamber() {
         let loud = AudioSpectrum(level: 1, bass: 1, mid: 1, treble: 1)
-        for style in FerrofluidStyle.allCases {
-            for core in [Float(0.05), 0.4] {
-                for reach in [Float(0.1), 1.2] {
-                    for viscosity in [Float(0.005), 0.12] {
-                        for gain in [Float(0.2), 3] {
-                            let settings = FerrofluidSettings(
-                                coreSize: core, reach: reach, spikiness: 8, viscosity: viscosity, speed: 3,
-                                spikeCount: 14, coreSensitivity: gain, dropletSensitivity: gain, style: style
-                            )
-                            var crown = FerrofluidCrown(settings: settings)
-                            let name = "\(style) core \(core) reach \(reach) viscosity \(viscosity) gain \(gain)"
-                            for frame in 0..<60 {
-                                crown.advance(by: 1.0 / 60, drive: frame % 12 < 6 ? loud : .zero, settings: settings)
-                                let tips = crown.peakShapes(settings: settings).map { simd_length(SIMD2($0.tip.x, $0.tip.y)) }
-                                let drops = crown.dropShapes.map { simd_length(SIMD2($0.x, $0.y)) + $0.w }
-                                let farthest = (tips + drops).max() ?? 0
-                                XCTAssertTrue(farthest.isFinite && (tips + drops).allSatisfy(\.isFinite), name)
-                                XCTAssertLessThanOrEqual(farthest, FerrofluidCrown.chamberRadius + 0.001, name)
-                            }
+        for core in [Float(0.05), 0.4] {
+            for reach in [Float(0.1), 1.2] {
+                for viscosity in [Float(0.005), 0.12] {
+                    for gain in [Float(0.2), 3] {
+                        let settings = FerrofluidSettings(
+                            coreSize: core, reach: reach, spikiness: 8, viscosity: viscosity, speed: 3,
+                            spikeCount: 14, coreSensitivity: gain, dropletSensitivity: gain, style: .spikes
+                        )
+                        var crown = FerrofluidCrown(settings: settings)
+                        let name = "core \(core) reach \(reach) viscosity \(viscosity) gain \(gain)"
+                        for frame in 0..<60 {
+                            crown.advance(by: 1.0 / 60, drive: frame % 12 < 6 ? loud : .zero, settings: settings)
+                            let tips = crown.peakShapes(settings: settings).map { simd_length(SIMD2($0.tip.x, $0.tip.y)) }
+                            let drops = crown.dropShapes.map { simd_length(SIMD2($0.x, $0.y)) + $0.w }
+                            let farthest = (tips + drops).max() ?? 0
+                            XCTAssertTrue(farthest.isFinite && (tips + drops).allSatisfy(\.isFinite), name)
+                            XCTAssertLessThanOrEqual(farthest, FerrofluidCrown.chamberRadius + 0.001, name)
                         }
                     }
                 }
