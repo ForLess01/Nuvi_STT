@@ -7,7 +7,8 @@ import QuartzCore
 final class FerrofluidRenderer: NSObject, MTKViewDelegate {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
-    private var pipeline: MTLRenderPipelineState?
+    private var liquidPipeline: MTLRenderPipelineState?
+    private var crownPipeline: MTLRenderPipelineState?
     private let startTime = CACurrentMediaTime()
 
     var level: Float = 0
@@ -15,14 +16,29 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
     var settings: FerrofluidSettings = .default
     var simulate: Bool = false
 
+    private var liquid = FerrofluidLiquid()
     private var crown = FerrofluidCrown()
     private var lastFrameTime: Double = 0
 
     /// How far the camera leans back over the liquid, in radians.
     static let tilt: Float = 0.35
 
-    /// Mirrors `Uniforms` in the shader.
-    struct Uniforms {
+    /// Mirrors `LiquidUniforms` in the shader.
+    struct LiquidUniforms {
+        var resolution: SIMD2<Float>
+        var drawRadius: Float
+        var restField: Float
+        var particleCount: Float
+        var fluidR: Float
+        var fluidG: Float
+        var fluidB: Float
+        var bgR: Float
+        var bgG: Float
+        var bgB: Float
+    }
+
+    /// Mirrors `CrownUniforms` in the shader.
+    struct CrownUniforms {
         var resolution: SIMD2<Float>
         var poolRadius: Float
         var peakCount: Float
@@ -69,7 +85,6 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
 
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: "nuvi_vertex")
-        descriptor.fragmentFunction = library.makeFunction(name: "nuvi_fragment")
 
         let attachment = descriptor.colorAttachments[0]!
         attachment.pixelFormat = view.colorPixelFormat
@@ -79,14 +94,16 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
         attachment.sourceAlphaBlendFactor = .one
         attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
 
-        pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.fragmentFunction = library.makeFunction(name: "nuvi_liquid")
+        liquidPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.fragmentFunction = library.makeFunction(name: "nuvi_crown")
+        crownPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard let pipeline,
-              let descriptor = view.currentRenderPassDescriptor,
+        guard let descriptor = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
               let command = queue.makeCommandBuffer() else { return }
 
@@ -98,20 +115,58 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
         let now = CACurrentMediaTime()
         let elapsed = lastFrameTime > 0 ? Float(now - lastFrameTime) : 1.0 / 60.0
         lastFrameTime = now
-        crown.advance(by: elapsed, drive: drive(at: Float(now - startTime)), settings: settings)
+        let voice = drive(at: Float(now - startTime))
+        let resolution = SIMD2(Float(view.drawableSize.width), Float(view.drawableSize.height))
+        switch settings.style {
+        case .organic:
+            liquid.advance(by: elapsed, drive: voice, settings: settings)
+            encodeLiquid(encoder, resolution: resolution)
+        case .spikes:
+            crown.advance(by: elapsed, drive: voice, settings: settings)
+            encodeCrown(encoder, resolution: resolution)
+        }
+        encoder.endEncoding()
 
+        command.present(drawable)
+        command.commit()
+    }
+
+    private func encodeLiquid(_ encoder: MTLRenderCommandEncoder, resolution: SIMD2<Float>) {
+        guard let liquidPipeline else { return }
+        var uniforms = LiquidUniforms(
+            resolution: resolution,
+            drawRadius: FerrofluidLiquid.drawRadius(settings),
+            restField: FerrofluidLiquid.restField,
+            particleCount: Float(liquid.positions.count),
+            fluidR: settings.fluidColor.r,
+            fluidG: settings.fluidColor.g,
+            fluidB: settings.fluidColor.b,
+            bgR: settings.backgroundColor.r,
+            bgG: settings.backgroundColor.g,
+            bgB: settings.backgroundColor.b
+        )
+        encoder.setRenderPipelineState(liquidPipeline)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<LiquidUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(
+            liquid.positions, length: MemoryLayout<SIMD2<Float>>.stride * liquid.positions.count, index: 1
+        )
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+    }
+
+    private func encodeCrown(_ encoder: MTLRenderCommandEncoder, resolution: SIMD2<Float>) {
+        guard let crownPipeline else { return }
         let surface = FerrofluidCrown.Surface(settings)
         let peaks = crown.peakShapes(settings: settings)
         // Metal rejects an empty buffer, so there is always one unused drop.
         let drops = crown.dropShapes + [.zero]
-        var uniforms = Uniforms(
-            resolution: SIMD2(Float(view.drawableSize.width), Float(view.drawableSize.height)),
+        var uniforms = CrownUniforms(
+            resolution: resolution,
             poolRadius: crown.poolRadius,
             peakCount: Float(peaks.count),
             dropCount: Float(drops.count - 1),
             sharpness: surface.sharpness,
             blend: surface.blend,
-            tipRadius: surface.tipRadius,
+            tipRadius: FerrofluidCrown.Surface.tipRadius,
             tilt: Self.tilt,
             fluidR: settings.fluidColor.r,
             fluidG: settings.fluidColor.g,
@@ -121,15 +176,11 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
             bgB: settings.backgroundColor.b
         )
 
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.setRenderPipelineState(crownPipeline)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<CrownUniforms>.stride, index: 0)
         encoder.setFragmentBytes(peaks, length: MemoryLayout<FerrofluidCrown.PeakShape>.stride * peaks.count, index: 1)
         encoder.setFragmentBytes(drops, length: MemoryLayout<SIMD4<Float>>.stride * drops.count, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
-        encoder.endEncoding()
-
-        command.present(drawable)
-        command.commit()
     }
 
     /// What the coil receives: the live spectrum, or a synthetic voice.

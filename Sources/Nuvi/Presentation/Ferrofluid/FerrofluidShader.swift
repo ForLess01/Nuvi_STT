@@ -1,8 +1,8 @@
 /// The ferrofluid shader, embedded as source and compiled at runtime.
 ///
-/// It only draws: all motion comes from `FerrofluidCrown`. The pool, its peaks and
-/// the drops are one distance field in 3D, blended the way surface tension joins
-/// them and lit as glossy oil.
+/// It only draws. `nuvi_liquid` turns the particles of `FerrofluidLiquid` into one
+/// smooth surface; `nuvi_crown` draws the pool, peaks and drops of `FerrofluidCrown`
+/// as a distance field in 3D. Both are lit as glossy black oil.
 let FerrofluidShaderSource = """
 #include <metal_stdlib>
 using namespace metal;
@@ -21,8 +21,10 @@ vertex VOut nuvi_vertex(uint vid [[vertex_id]]) {
     return o;
 }
 
+// MARK: - Crown: the pool and its peaks in 3D
+
 // Scalars only (not float3) keep the Swift and Metal layouts identical.
-struct Uniforms {
+struct CrownUniforms {
     float2 resolution;
     float poolRadius;
     float peakCount;
@@ -44,7 +46,7 @@ struct Peak { float4 base; float4 tip; };
 
 // A smooth union of every body: exp(-distance / blend) adds up without creases, so
 // the oil has no facets, and the order of the bodies does not matter.
-static inline float liquidDistance(float3 p, constant Uniforms& u,
+static inline float liquidDistance(float3 p, constant CrownUniforms& u,
                                    constant Peak* peaks, constant float4* drops) {
     float3 squash = float3(1.0, 1.0, 1.0 / 0.62);
     float3 q = p * squash;
@@ -81,7 +83,7 @@ static inline float3 room(float3 r, float3 background) {
     return float3(0.96, 0.97, 1.0) * (box * 1.35 + strip * 0.60 + back * 0.35) + floor;
 }
 
-static inline float4 sampleColor(float2 uv, float pixel, constant Uniforms& u,
+static inline float4 sampleColor(float2 uv, float pixel, constant CrownUniforms& u,
                                  constant Peak* peaks, constant float4* drops) {
     float3 background = float3(u.bgR, u.bgG, u.bgB);
     float3 liquid = float3(u.fluidR, u.fluidG, u.fluidB);
@@ -133,8 +135,8 @@ static inline float4 sampleColor(float2 uv, float pixel, constant Uniforms& u,
     return float4(oil, 1.0);
 }
 
-fragment float4 nuvi_fragment(VOut in [[stage_in]],
-                           constant Uniforms& u [[buffer(0)]],
+fragment float4 nuvi_crown(VOut in [[stage_in]],
+                           constant CrownUniforms& u [[buffer(0)]],
                            constant Peak* peaks [[buffer(1)]],
                            constant float4* drops [[buffer(2)]]) {
     float pixel = 2.0 / max(min(u.resolution.x, u.resolution.y), 1.0);
@@ -150,5 +152,87 @@ fragment float4 nuvi_fragment(VOut in [[stage_in]],
         }
     }
     return float4(clamp(sum / float(side * side), 0.0, 1.0), disk);
+}
+
+// MARK: - Liquid: particles blended into one surface
+
+struct LiquidUniforms {
+    float2 resolution;
+    float drawRadius;
+    float restField;
+    float particleCount;
+    float fluidR;
+    float fluidG;
+    float fluidB;
+    float bgR;
+    float bgG;
+    float bgB;
+};
+
+struct LiquidField {
+    float amount;  // 1 inside a calm pool
+    float2 slope;
+    float dome;    // the same liquid seen with a wide lens: how much lies around
+    float2 domeSlope;
+};
+
+static inline LiquidField liquidField(float2 p, constant LiquidUniforms& u, constant float2* particles) {
+    float inverse = 1.0 / (u.drawRadius * u.drawRadius);
+    const float wide = 1.0 / 5.0;
+    float3 sum = float3(0.0), wideSum = float3(0.0);
+    int count = int(u.particleCount);
+    for (int i = 0; i < count; i++) {
+        float2 d = p - particles[i];
+        float rr = dot(d, d) * inverse;
+        float v = 1.0 - rr * wide;
+        if (v <= 0.0) { continue; }
+        wideSum += float3(v * v * v, -6.0 * v * v * wide * inverse * d);
+        float w = max(1.0 - rr, 0.0);
+        sum += float3(w * w * w, -6.0 * w * w * inverse * d);
+    }
+    LiquidField f;
+    f.amount = sum.x / u.restField;
+    f.slope = sum.yz / u.restField;
+    f.dome = wideSum.x * wide / u.restField;
+    f.domeSlope = wideSum.yz * wide / u.restField;
+    return f;
+}
+
+fragment float4 nuvi_liquid(VOut in [[stage_in]],
+                            constant LiquidUniforms& u [[buffer(0)]],
+                            constant float2* particles [[buffer(1)]]) {
+    float2 uv = in.uv;
+    float fromCenter = length(uv);
+    float pixel = 2.0 / max(min(u.resolution.x, u.resolution.y), 1.0);
+    float disk = smoothstep(1.0, 1.0 - 1.5 * pixel, fromCenter);
+    if (disk <= 0.001) { return float4(0.0); }
+
+    LiquidField field = liquidField(uv, u, particles);
+    const float surface = 0.42;
+    float ink = smoothstep(-pixel, pixel, (field.amount - surface) / max(length(field.slope), 0.6));
+
+    // Surface tension rounds the edge; the liquid piled up around lifts the middle.
+    float full = clamp((field.amount - surface) / 0.62, 0.0, 1.0);
+    float height = sqrt(max(full * (2.0 - full), 0.0004));
+    float rise = (1.0 - full) / height / 0.62;
+    float2 lift = field.slope * (rise * u.drawRadius * 0.62) + field.domeSlope * 0.62;
+    float3 normal = normalize(float3(-lift, 1.0));
+
+    float3 background = float3(u.bgR, u.bgG, u.bgB);
+    float3 liquid = float3(u.fluidR, u.fluidG, u.fluidB);
+    float shadow = smoothstep(0.0, 0.9, liquidField(uv + float2(-0.02, 0.05), u, particles).amount);
+    float3 chamber = background * (1.0 - 0.13 * smoothstep(0.55, 1.0, fromCenter)) * (1.0 - 0.22 * shadow);
+
+    float3 reflected = reflect(float3(0.0, 0.0, -1.0), normal);
+    float fresnel = 0.05 + 0.95 * pow(1.0 - normal.z, 5.0);
+    // A window above, soft at its borders, and a weak light from below.
+    float key = smoothstep(0.80, 0.99, dot(reflected, normalize(float3(-0.42, 0.68, 0.60))));
+    float glow = smoothstep(0.10, 0.95, dot(reflected, normalize(float3(-0.30, 0.60, 0.75))));
+    float under = smoothstep(0.86, 0.99, dot(reflected, normalize(float3(0.45, -0.72, 0.52))));
+    float3 light = float3(0.96, 0.97, 1.0) * (key * 0.95 + glow * 0.10 + under * 0.22);
+    float diffuse = max(dot(normal, normalize(float3(-0.35, 0.60, 0.72))), 0.0);
+    float3 oil = liquid * (0.55 + 0.60 * diffuse) + light + background * fresnel * 0.35;
+
+    return float4(clamp(mix(chamber, oil, ink), 0.0, 1.0), disk);
 }
 """

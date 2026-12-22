@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// The Rosensweig instability: a pool of ferrofluid over a magnet that breaks into
+/// The magnetic spikes style. The Rosensweig instability: a pool of ferrofluid over a magnet that breaks into
 /// a crown of peaks.
 ///
 /// - Every peak is a magnetic dipole with mass. Peaks repel each other and settle
@@ -46,21 +46,17 @@ struct FerrofluidCrown {
     private var pendingTime: Float = 0
     private var dropCooldown: Float = 0
     private var rimCount: Int
-    private var style: FerrofluidStyle
 
     init(settings: FerrofluidSettings = .default) {
         rimCount = Self.rimCount(settings)
-        style = settings.style
-        peaks = Self.makePeaks(rim: rimCount, style: style)
+        peaks = Self.makePeaks(rim: rimCount)
         poolRadius = Self.restRadius(settings)
     }
 
     // MARK: Look
 
     static func rimCount(_ settings: FerrofluidSettings) -> Int {
-        // Rounded domes need more room than spikes.
-        let count = settings.style == .spikes ? settings.spikeCount : settings.spikeCount * 0.65
-        return min(14, max(3, Int(count.rounded())))
+        min(14, max(3, Int(settings.spikeCount.rounded())))
     }
 
     static func restRadius(_ settings: FerrofluidSettings) -> Float {
@@ -69,17 +65,14 @@ struct FerrofluidCrown {
 
     /// Tallest peak, in chamber units.
     static func reach(_ settings: FerrofluidSettings) -> Float {
-        min(0.46, 0.17 + 0.27 * settings.reach) * (settings.style == .spikes ? 1 : 0.8)
+        min(0.46, 0.17 + 0.27 * settings.reach)
     }
 
-    /// Spikes form hexagonal shells: each ring inward holds six less, down to one in
-    /// the center. Domes stay on the rim and leave the middle smooth.
-    private static func makePeaks(rim: Int, style: FerrofluidStyle) -> [Peak] {
+    /// Hexagonal shells: each ring inward holds six peaks less, down to one in the center.
+    private static func makePeaks(rim: Int) -> [Peak] {
         var rings = [rim]
-        if style == .spikes {
-            while let last = rings.last, last > 9 { rings.append(last - 6) }
-            if rings[rings.count - 1] > 3 { rings.append(1) }
-        }
+        while let last = rings.last, last > 9 { rings.append(last - 6) }
+        if rings[rings.count - 1] > 3 { rings.append(1) }
         return rings.enumerated().flatMap { index, count -> [Peak] in
             let radius = count == 1 ? 0 : 1 - Float(index) / Float(rings.count)
             return (0..<count).map { item in
@@ -92,10 +85,9 @@ struct FerrofluidCrown {
     // MARK: Motion
 
     mutating func advance(by elapsed: Float, drive: AudioSpectrum, settings: FerrofluidSettings) {
-        if Self.rimCount(settings) != rimCount || settings.style != style {
+        if Self.rimCount(settings) != rimCount {
             rimCount = Self.rimCount(settings)
-            style = settings.style
-            peaks = Self.makePeaks(rim: rimCount, style: style)
+            peaks = Self.makePeaks(rim: rimCount)
         }
         pendingTime += max(0, elapsed)
         var steps = 0
@@ -261,39 +253,25 @@ extension FerrofluidCrown {
         var tip: SIMD4<Float>
     }
 
-    /// How the surface closes over the peaks: hollow cones or round domes.
+    /// How the surface closes over the peaks.
     struct Surface {
-        var sharpness: Float
-        var blend: Float
-        var tipRadius: Float
-        var maxBaseRadius: Float
+        static let tipRadius: Float = 0.014
         /// Where a peak starts, as a part of the way from the center to the surface.
-        /// Domes grow from deep inside, so they swell out without an edge.
-        var root: Float
+        static let root: Float = 0.86
+
+        let sharpness: Float
+        let blend: Float
 
         init(_ settings: FerrofluidSettings) {
-            switch settings.style {
-            case .spikes:
-                sharpness = 0.9 + settings.spikiness * 0.16
-                blend = 0.010 + settings.viscosity * 0.10
-                tipRadius = 0.014
-                maxBaseRadius = 0.15
-                root = 0.86
-            case .organic:
-                sharpness = 1
-                blend = 0.060 + settings.viscosity * 0.15
-                tipRadius = 0.105
-                maxBaseRadius = 0.06
-                root = 0.35
-            }
+            sharpness = 0.9 + settings.spikiness * 0.16
+            blend = 0.010 + settings.viscosity * 0.10
         }
     }
 
     /// Peaks follow the field lines: upright over the magnet, fanning out at the rim.
     func peakShapes(settings: FerrofluidSettings) -> [PeakShape] {
         let reach = Self.reach(settings)
-        let look = Surface(settings)
-        let width = min(look.maxBaseRadius, poolRadius * .pi / Float(Self.rimCount(settings)) * 0.80)
+        let width = min(0.15, poolRadius * .pi / Float(Self.rimCount(settings)) * 0.80)
         return peaks.map { peak in
             let rho = simd_length(peak.position)
             let outward = rho > 0.001 ? peak.position / rho : .zero
@@ -301,10 +279,10 @@ extension FerrofluidCrown {
             let direction = SIMD3(outward.x * sin(lean), outward.y * sin(lean), cos(lean))
             // Where that field line leaves the flattened pool.
             let surface = poolRadius / simd_length(direction * SIMD3(1, 1, 1 / 0.62))
-            let start = surface * look.root
+            let start = surface * Surface.root
             // The rim fans out farther than the middle rises.
             let height = surface - start + reach * peak.height * (0.72 + 0.28 * rho)
-            let length = min(height, Self.chamberRadius - 0.01 - look.tipRadius - start)
+            let length = min(height, Self.chamberRadius - 0.01 - Surface.tipRadius - start)
             return PeakShape(
                 base: SIMD4(direction * start, width),
                 tip: SIMD4(direction * (start + length), 0)

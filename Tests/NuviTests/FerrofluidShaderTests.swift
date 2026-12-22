@@ -7,7 +7,7 @@ final class FerrofluidShaderTests: XCTestCase {
     func testRendererCompilesTheShaderOnTheGPU() throws {
         let device = try XCTUnwrap(MTLCreateSystemDefaultDevice(), "Nuvi needs Metal")
         let library = try device.makeLibrary(source: FerrofluidShaderSource, options: nil)
-        XCTAssertEqual(Set(library.functionNames), ["nuvi_vertex", "nuvi_fragment"])
+        XCTAssertEqual(Set(library.functionNames), ["nuvi_vertex", "nuvi_liquid", "nuvi_crown"])
 
         let view = MTKView(frame: NSRect(x: 0, y: 0, width: 36, height: 36), device: device)
         XCTAssertNotNil(FerrofluidRenderer(mtkView: view))
