@@ -12,7 +12,8 @@ final class ModelInventoryTests: XCTestCase {
         })
         service.refreshDownloadedModels()
         await fulfillment(of: [scanned], timeout: 2)
-        for _ in 0..<100 { await Task.yield() }
+        let deadline = Date().addingTimeInterval(2)
+        while service.isRefreshingModels && Date() < deadline { await Task.yield() }
         XCTAssertEqual(service.downloadedModels, ["available"])
     }
 
