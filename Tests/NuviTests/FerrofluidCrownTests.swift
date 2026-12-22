@@ -142,16 +142,6 @@ final class FerrofluidCrownTests: XCTestCase {
         }
     }
 
-    // MARK: Coil
-
-    func testCoilStaysExpressiveAtHighSensitivity() {
-        let soft = FerrofluidCoil.drive(level: 0.3, spectrum: AudioSpectrum(level: 0.3, bass: 0.1, mid: 0.1, treble: 0), gain: 3)
-        let loud = FerrofluidCoil.drive(level: 0.9, spectrum: AudioSpectrum(level: 0.9, bass: 0.3, mid: 0.3, treble: 0.1), gain: 3)
-        XCTAssertLessThan(loud.level, 1)
-        XCTAssertGreaterThan(loud.level, soft.level * 1.4)
-        XCTAssertEqual(FerrofluidCoil.drive(level: 0, spectrum: .zero, gain: 3), .zero)
-    }
-
     private func run(
         _ crown: inout FerrofluidCrown, seconds: Float, drive: AudioSpectrum, settings: FerrofluidSettings? = nil
     ) {

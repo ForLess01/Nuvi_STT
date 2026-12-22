@@ -153,7 +153,7 @@ internal final class AudioCaptureSession: @unchecked Sendable {
     let spectrumHandler: (@Sendable (AudioSpectrum) -> Void)?
     let levelEmissionIntervalNanos: UInt64
     let ring: AudioChunkRing
-    private let spectrumAnalyzer = AudioSpectrumAnalyzer()
+    private let spectrumAnalyzer: AudioSpectrumAnalyzer
 
     private let callbackState = Atomic<UInt64>(0)
     private let cleanupState = Atomic<Bool>(false)
@@ -190,6 +190,8 @@ internal final class AudioCaptureSession: @unchecked Sendable {
          }) {
         self.lifecycle = lifecycle
         self.format = format
+        // About 20 ms: long enough to cover the audio between two measurements.
+        self.spectrumAnalyzer = AudioSpectrumAnalyzer(fftSize: (format?.sampleRate ?? 0) >= 32_000 ? 1024 : 512)
         self.continuation = continuation
         self.levelHandler = levelHandler
         self.spectrumHandler = spectrumHandler
@@ -538,11 +540,12 @@ internal final class AudioCaptureSession: @unchecked Sendable {
     }
 
     private func emitLevel(from buffer: AVAudioPCMBuffer) {
+        spectrumAnalyzer.ingest(buffer: buffer)
         let now = DispatchTime.now().uptimeNanoseconds
         guard now - lastLevelEmissionNanos >= levelEmissionIntervalNanos else { return }
         lastLevelEmissionNanos = now
 
-        let spectrum = spectrumAnalyzer.analyze(buffer: buffer)
+        let spectrum = spectrumAnalyzer.measure(sampleRate: Float(buffer.format.sampleRate))
         levelHandler?(spectrum.level)
         spectrumHandler?(spectrum)
     }

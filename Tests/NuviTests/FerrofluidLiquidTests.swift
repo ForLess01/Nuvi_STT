@@ -3,7 +3,7 @@ import XCTest
 @testable import Nuvi
 
 final class FerrofluidLiquidTests: XCTestCase {
-    private let voice = AudioSpectrum(level: 0.6, bass: 0.6, mid: 0.4, treble: 0.2)
+    private let voice = AudioSpectrum(level: 0.6, bass: 0.6, mid: 0.4, treble: 0.2, bands: SIMD8(0.3, 0.9, 0.7, 0.4, 0.2, 0.1, 0, 0))
 
     func testSilenceKeepsOneRoundPoolInTheCenter() {
         var liquid = FerrofluidLiquid()
@@ -43,6 +43,38 @@ final class FerrofluidLiquidTests: XCTestCase {
         XCTAssertGreaterThan(difference(first, second), 0.15)
     }
 
+    /// Each pitch has a coil of its own, so the shape shows what sounds, not only how loud.
+    func testDifferentPitchesPullTheLiquidElsewhere() {
+        func shape(band: Int) -> SIMD2<Float> {
+            var bands = SIMD8<Float>.zero
+            bands[band] = 1
+            var liquid = FerrofluidLiquid()
+            run(&liquid, seconds: 0.3, drive: AudioSpectrum(level: 0.5, bass: 0, mid: 0, treble: 0, bands: bands))
+            return center(liquid)
+        }
+        let centers = (0..<8).map(shape)
+        for (index, first) in centers.enumerated() {
+            XCTAssertGreaterThan(simd_length(first), 0.08, "band \(index)")
+            for second in centers[(index + 1)...] { XCTAssertGreaterThan(simd_distance(first, second), 0.04) }
+        }
+    }
+
+    /// The shape has to keep up with syllables, five of them per second.
+    func testShapeFollowsTheRhythmOfTheSound() {
+        var liquid = FerrofluidLiquid()
+        var sound: [Float] = [], shape: [Float] = []
+        for frame in 0..<240 {
+            let envelope = pow(max(0, sin(Float(frame) / 60 * 2 * .pi * 2.5)), 2)
+            var drive = AudioSpectrum(level: envelope, bass: 0, mid: 0, treble: 0)
+            drive.bands = voice.bands * envelope
+            liquid.advance(by: 1.0 / 60, drive: drive, settings: .default)
+            sound.append(envelope)
+            shape.append(outerRadius(liquid))
+        }
+        let best = (0...9).map { correlation(Array(sound.dropLast($0)), Array(shape.dropFirst($0))) }.max() ?? 0
+        XCTAssertGreaterThan(best, 0.7, "The liquid must answer within 150 ms")
+    }
+
     func testMotionIsRepeatableAndDoesNotDependOnTheFrameRate() {
         var fast = FerrofluidLiquid(), slow = FerrofluidLiquid()
         for _ in 0..<60 { fast.advance(by: 1.0 / 120, drive: voice, settings: .default) }
@@ -71,7 +103,7 @@ final class FerrofluidLiquidTests: XCTestCase {
 
     /// The Settings sliders reach every corner of these ranges.
     func testExtremeSettingsStayInsideTheChamber() {
-        let loud = AudioSpectrum(level: 1, bass: 1, mid: 1, treble: 1)
+        let loud = AudioSpectrum(level: 1, bass: 1, mid: 1, treble: 1, bands: SIMD8(repeating: 1))
         for core in [Float(0.05), 0.4] {
             for reach in [Float(0.1), 1.2] {
                 for viscosity in [Float(0.005), 0.12] {
@@ -98,6 +130,17 @@ final class FerrofluidLiquidTests: XCTestCase {
 
     private func run(_ liquid: inout FerrofluidLiquid, seconds: Float, drive: AudioSpectrum) {
         for _ in 0..<Int(seconds * 60) { liquid.advance(by: 1.0 / 60, drive: drive, settings: .default) }
+    }
+
+    private func correlation(_ a: [Float], _ b: [Float]) -> Float {
+        let meanA = a.reduce(0, +) / Float(a.count), meanB = b.reduce(0, +) / Float(b.count)
+        var ab: Float = 0, aa: Float = 0, bb: Float = 0
+        for (x, y) in zip(a, b) {
+            ab += (x - meanA) * (y - meanB)
+            aa += (x - meanA) * (x - meanA)
+            bb += (y - meanB) * (y - meanB)
+        }
+        return ab / max(1e-9, (aa * bb).squareRoot())
     }
 
     private func center(_ liquid: FerrofluidLiquid) -> SIMD2<Float> {
