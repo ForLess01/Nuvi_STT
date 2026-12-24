@@ -283,11 +283,10 @@ public enum TextInjector {
             _ = try? await TextInsertionQueue.shared.run { await typeUnicode(text, valid: valid) }
             return .manualFallback(.accessibilityMissing)
         }
-        guard let original = await recognizedFocus(in: process) else {
+        guard let (original, initialSecurity) = await recognizedFocus(in: process) else {
             return (try? await TextInsertionQueue.shared.run { copyUnrecognized(text) })
                 ?? .manualFallback(.targetChanged)
         }
-        let initialSecurity = securityOfFocusedTarget(original)
         let valid = {
             !Task.isCancelled && NSWorkspace.shared.frontmostApplication?.processIdentifier == process
                 && focusedElement().map { CFEqual($0, original) && securityOfFocusedTarget($0) == initialSecurity } == true
@@ -480,17 +479,21 @@ public enum TextInjector {
 
     /// The focused element, once it says enough to tell a password field from the rest.
     @MainActor
-    private static func recognizedFocus(in process: pid_t?) async -> AXUIElement? {
+    private static func recognizedFocus(
+        in process: pid_t?
+    ) async -> (element: AXUIElement, security: TargetSecurityClassification)? {
         func isInFront() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == process }
-        func lookup() -> AXUIElement? {
-            focusedElement().flatMap { securityOfFocusedTarget($0) == .unknown ? nil : $0 }
+        func lookup() -> (element: AXUIElement, security: TargetSecurityClassification)? {
+            guard let element = focusedElement() else { return nil }
+            let security = securityOfFocusedTarget(element)
+            return security == .unknown ? nil : (element, security)
         }
-        if let element = lookup() { return element }
+        if let found = lookup() { return found }
         guard turnOnAccessibility() else { return nil }
         // Chromium builds its tree after the answer.
         for _ in 0..<12 {
             guard await waitForTarget(nanoseconds: 50_000_000, valid: isInFront) else { return nil }
-            if let element = lookup() { return element }
+            if let found = lookup() { return found }
         }
         return nil
     }
@@ -648,7 +651,7 @@ public enum TextInjector {
         for _ in 0..<8 {
             guard await waitForTarget(nanoseconds: 50_000_000, valid: valid) else { return .attemptedUnverified }
             guard let rawAfter = stringAttribute(element, kAXValueAttribute as String) else { continue }
-            if rawAfter != rawBefore, confirmsInsertion(
+            if confirmsInsertion(
                 rawAfter, before: before, inserted: inserted, expected: expected,
                 metadata: editorTextMetadata(startingAt: element)
             ) { return .verified }

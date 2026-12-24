@@ -345,6 +345,9 @@ final class TextInjectorTests: XCTestCase {
         XCTAssertFalse(confirms("Hi there"), "Something else arrived")
         XCTAssertFalse(confirms("yes!", before: "yes", inserted: "yes"), "It was already there")
         XCTAssertTrue(confirms("yes, yes", before: "yes", inserted: "yes"))
+        XCTAssertTrue(TextInjector.confirmsInsertion(
+            "say hello now", before: "say hello now", inserted: "hello", expected: "say hello now", metadata: plain
+        ), "Dictating what is selected leaves the field as it was")
     }
 
     func testWordsOfAMirroredPlaceholderAreNotTheInsertedText() {
