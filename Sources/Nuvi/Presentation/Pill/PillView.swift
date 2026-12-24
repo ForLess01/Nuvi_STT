@@ -59,13 +59,15 @@ struct PillView: View {
         .animation(completionTransition, value: isCompleted)
     }
 
-    private var label: some View {
+    var label: some View {
         Text(displayText)
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(NuviPalette.softWhite.opacity(isWaiting ? 0.62 : 0.96))
-            .lineLimit(1)
-            .truncationMode(truncation)
-            .frame(maxWidth: 300, alignment: .leading)
+            .lineLimit(isMessage ? 2 : 1)
+            .truncationMode(isMessage ? .middle : .tail)
+            .fixedSize(horizontal: false, vertical: isMessage)
+            .frame(width: isMessage ? PillDisplayText.messageWidth(displayText) : nil, alignment: .leading)
+            .frame(maxWidth: PillDisplayText.maxWidth, alignment: .leading)
             .contentTransition(.opacity)
             .animation(completionTransition, value: isCompleted)
     }
@@ -78,11 +80,11 @@ struct PillView: View {
         )
     }
 
-    /// Messages keep the error code they end with.
-    private var truncation: Text.TruncationMode {
+    /// Messages may take two lines, and keep the error code they end with.
+    private var isMessage: Bool {
         switch controller.state {
-        case .notice, .error: return .middle
-        case .idle, .preparing, .listening, .transcribing, .inserted, .copied: return .tail
+        case .notice, .error: return true
+        case .idle, .preparing, .listening, .transcribing, .inserted, .copied: return false
         }
     }
 
@@ -198,6 +200,15 @@ private struct PillMist: View {
 }
 
 enum PillDisplayText {
+    static let maxWidth: CGFloat = 300
+
+    /// The pill takes its ideal size, and the ideal size of a text is a single line:
+    /// it only wraps when its width is given.
+    static func messageWidth(_ message: String) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        return min(ceil((message as NSString).size(withAttributes: [.font: font]).width) + 1, maxWidth)
+    }
+
     static func stateLabel(
         for state: DictationState, playbackName: String? = nil, showsAppIcon: Bool = false, language: AppLanguage
     ) -> String {

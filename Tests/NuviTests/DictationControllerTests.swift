@@ -295,12 +295,11 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(injector.insertedTexts, [])
     }
 
-    func testManualFallbackBecomesCodedControllerNotice() async throws {
+    func testLosingTheTextIsShownAsACodedError() async throws {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
         engine.events = [.final("hello")]
-        let reason = "Focused target could not be classified"
-        let injector = FakeTextInjector(result: .manualFallback(reason))
+        let injector = FakeTextInjector(result: .manualFallback(.targetChanged))
         let controller = DictationController(
             audio: audio,
             engine: engine,
@@ -311,9 +310,32 @@ final class DictationControllerTests: XCTestCase {
         )
 
         controller.start()
-        await waitUntil { controller.state == .notice(NuviError.manualOutputRequired(reason).display) }
+        let expected = NuviError.insertion(.targetChanged).display
+        await waitUntil { controller.state == .error(expected) }
 
-        XCTAssertEqual(controller.state, .notice(NuviError.manualOutputRequired(reason).display))
+        XCTAssertEqual(controller.state, .error(expected))
+        XCTAssertTrue(expected.contains("NUVI-O04"))
+    }
+
+    /// The pill takes its ideal size, where a text is a single line unless its width is given.
+    func testALongMessageTakesTwoLinesInThePill() async {
+        func pillSize(_ failure: Error) async -> NSSize {
+            let audio = FakeAudioCapture()
+            audio.startError = failure
+            let controller = DictationController(
+                audio: audio, engine: FakeEngine(), history: HistoryStore(), vocabulary: VocabularyStore(),
+                modes: ModesStore(), textInjector: FakeTextInjector(), deliveryMode: { .standard }
+            )
+            controller.start()
+            await waitUntil { if case .error = controller.state { return true } else { return false } }
+            let label = NSHostingView(rootView: PillView(controller: controller).label)
+            return label.fittingSize
+        }
+        let short = await pillSize(NuviError("NUVI-X01", "Short"))
+        let long = await pillSize(NuviError("NUVI-X01", String(repeating: "message ", count: 9)))
+        XCTAssertLessThan(short.width, 150)
+        XCTAssertEqual(long.width, PillDisplayText.maxWidth, accuracy: 1)
+        XCTAssertEqual(long.height, short.height * 2, accuracy: 3)
     }
 
     func testReconfigurationPreparesNewEngineWithSameLocale() async throws {
@@ -888,6 +910,28 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(audio.startCount, 0)
         XCTAssertTrue(engine.preparedLocales.isEmpty)
         XCTAssertFalse(controller.isLiveSession)
+    }
+
+    func testEveryFailedLiveStartIsAnnounced() {
+        let controller = DictationController(
+            audio: FakeAudioCapture(),
+            engine: FakeEngine(),
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            liveTextInjector: FakeLiveTextInjector(beginResult: false),
+            deliveryMode: { .live }
+        )
+        var notices = 0
+        // The same filter the app uses to show the pill.
+        let observer = controller.$state.removeDuplicates().sink {
+            if case .notice = $0 { notices += 1 }
+        }
+        controller.start()
+        controller.start()
+        XCTAssertEqual(notices, 2)
+        observer.cancel()
     }
 
     func testLiveTargetLossStopsInsteadOfFallingBackToAnotherField() async {

@@ -3,8 +3,9 @@ import Foundation
 /// Single catalog of user-facing failures, each with a stable code.
 ///
 /// The point is to make every failure traceable: no more silent dead-ends. A code
-/// shows in the pill ("…(NUVI-T04)") and is logged as `Nuvi/error [NUVI-T04]: …`,
-/// so a user can report exactly what failed and we can grep for it.
+/// shows in the pill ("…(NUVI-T03)") and is logged as `Nuvi/error [NUVI-T03]: …`,
+/// so a user can report exactly what failed and we can grep for it. Codes are never reused:
+/// A04 and T04 were retired.
 ///
 /// Code ranges:
 ///   A = Audio capture     T = Transcription     O = Output / injection     X = Unexpected
@@ -21,34 +22,83 @@ public struct NuviError: Error, Sendable, Equatable {
     public var display: String { "\(message) (\(code))" }
 }
 
+/// Why a finished dictation did not reach the focused field.
+public enum InsertionFailure: Sendable, Equatable {
+    /// The field could not be recognized. The text is on the clipboard.
+    case fieldNotRecognized
+    /// The keyboard or paste events could not be sent.
+    case eventsNotSent
+    /// The user moved to another field before the text was complete.
+    case targetChanged
+    /// The app took the text but its field never showed it.
+    case notConfirmed
+    /// Without Accessibility nothing can be checked or pasted.
+    case accessibilityMissing
+}
+
 public extension NuviError {
     // MARK: Audio (A)
-    static let micPermissionDenied = NuviError("NUVI-A01", "Microphone access denied")
-    static let micInUse            = NuviError("NUVI-A02", "Microphone is being used by another app")
+    static var micPermissionDenied: NuviError {
+        NuviError("NUVI-A01", trLocalized("Microphone access denied", "Sin permiso para usar el micrófono"))
+    }
+    static var micInUse: NuviError {
+        NuviError("NUVI-A02", trLocalized("Another app is using the microphone", "Otra app está usando el micrófono"))
+    }
     static func micUnavailable(_ reason: String) -> NuviError { NuviError("NUVI-A03", reason) }
-    static let captureFailed       = NuviError("NUVI-A04", "Could not start microphone capture")
-    static let noAudioReceived     = NuviError("NUVI-A05", "No audio reached Nuvi from the microphone")
+    static var noAudioReceived: NuviError {
+        NuviError("NUVI-A05", trLocalized("No sound arrived from the microphone", "No llegó sonido del micrófono"))
+    }
     static func nativeDuckingUnavailable(_ reason: String) -> NuviError {
         NuviError("NUVI-A06", reason)
     }
 
     /// macOS does not say whether the permission is missing or nothing is playing.
     static var systemAudioSilent: NuviError {
-        NuviError("NUVI-A07", tr("No sound arrived: check playback and permission", "No llegó sonido: revisa la reproducción y el permiso"))
+        NuviError("NUVI-A07", trLocalized(
+            "No sound arrived: check playback and permission",
+            "No llegó sonido: revisa la reproducción y el permiso"
+        ))
     }
 
     // MARK: Transcription (T)
-    static func unsupportedLocale(_ id: String) -> NuviError { NuviError("NUVI-T01", "Language not supported: \(id)") }
+    static func unsupportedLocale(_ id: String) -> NuviError {
+        NuviError("NUVI-T01", trLocalized("Language not supported: \(id)", "Idioma no compatible: \(id)"))
+    }
     static func engineUnavailable(_ reason: String) -> NuviError { NuviError("NUVI-T02", reason) }
-    static let assetUnavailable    = NuviError("NUVI-T03", "Speech model is not installed yet")
-    static let speechAuthDenied    = NuviError("NUVI-T04", "Speech recognition is not authorized")
-    static let noSpeechDetected    = NuviError("NUVI-T05", "No speech detected")
+    static var assetUnavailable: NuviError {
+        NuviError("NUVI-T03", trLocalized("The speech model is not installed", "El modelo de voz no está instalado"))
+    }
+    static var noSpeechDetected: NuviError {
+        NuviError("NUVI-T05", trLocalized("No speech detected", "No se detectó voz"))
+    }
     static func engineFailed(_ reason: String) -> NuviError { NuviError("NUVI-T06", reason) }
-    static func translationFailed(_ reason: String) -> NuviError { NuviError("NUVI-T07", "Translation failed: \(reason)") }
+    static func translationFailed(_ reason: String) -> NuviError {
+        NuviError("NUVI-T07", trLocalized("Translation failed: \(reason)", "Falló la traducción: \(reason)"))
+    }
 
     // MARK: Output (O)
-    static func clipboardFallback(_ reason: String) -> NuviError { NuviError("NUVI-O01", reason) }
-    static func manualOutputRequired(_ reason: String) -> NuviError { NuviError("NUVI-O02", reason) }
+    static func insertion(_ failure: InsertionFailure) -> NuviError {
+        switch failure {
+        case .fieldNotRecognized:
+            return NuviError("NUVI-O01", trLocalized(
+                "Field not recognized. Text copied: press ⌘V", "Campo no reconocido. Texto copiado: pulsa ⌘V"
+            ))
+        case .eventsNotSent:
+            return NuviError("NUVI-O02", trLocalized("The text could not be inserted", "No se pudo insertar el texto"))
+        case .targetChanged:
+            return NuviError("NUVI-O04", trLocalized(
+                "The text field changed before inserting", "El campo de texto cambió antes de insertar"
+            ))
+        case .notConfirmed:
+            return NuviError("NUVI-O05", trLocalized(
+                "The app did not confirm the text: check it", "La app no confirmó el texto: revísalo"
+            ))
+        case .accessibilityMissing:
+            return NuviError("NUVI-O06", trLocalized(
+                "Allow Accessibility for Nuvi to insert text", "Permite Accesibilidad a Nuvi para insertar texto"
+            ))
+        }
+    }
     static func liveTargetUnavailable(_ reason: String) -> NuviError { NuviError("NUVI-O03", reason) }
 
     // MARK: Unexpected (X)

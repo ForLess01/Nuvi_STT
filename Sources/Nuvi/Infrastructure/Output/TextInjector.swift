@@ -6,7 +6,7 @@ import Carbon.HIToolbox
 public enum InjectionResult: Sendable {
     case inserted                // inserted into the focused text field/editor
     case clipboardOnly(String)   // left on the clipboard, with a reason
-    case manualFallback(String)  // nothing copied; user action is required
+    case manualFallback(InsertionFailure) // the user has to act
 }
 
 /// Places transcribed text into whatever app has focus.
@@ -269,12 +269,12 @@ public enum TextInjector {
         let process = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if !AXIsProcessTrusted() {
             let valid = { !Task.isCancelled && NSWorkspace.shared.frontmostApplication?.processIdentifier == process }
-            return (try? await TextInsertionQueue.shared.run {
-                untrustedAttemptResult(didPostEvent: await typeUnicode(text, valid: valid))
-            }) ?? untrustedAttemptResult(didPostEvent: false)
+            // Typed blindly: without Accessibility nobody can tell whether it arrived.
+            _ = try? await TextInsertionQueue.shared.run { await typeUnicode(text, valid: valid) }
+            return .manualFallback(.accessibilityMissing)
         }
         guard let original = focusedElement() else {
-            return .manualFallback("Focused target could not be classified — nothing was copied")
+            return .manualFallback(.eventsNotSent)
         }
         let initialSecurity = securityOfFocusedTarget(original)
         let valid = {
@@ -282,9 +282,9 @@ public enum TextInjector {
                 && focusedElement().map { CFEqual($0, original) && securityOfFocusedTarget($0) == initialSecurity } == true
         }
         return (try? await TextInsertionQueue.shared.run {
-            guard valid() else { return .manualFallback("Focused target changed — nothing was copied or typed") }
+            guard valid() else { return .manualFallback(.targetChanged) }
             return await insertUnserialized(text, restoreClipboard: restoreClipboard, valid: valid)
-        }) ?? .manualFallback("Insertion cancelled — no further text was sent")
+        }) ?? .manualFallback(.targetChanged)
     }
 
     @MainActor
@@ -301,14 +301,14 @@ public enum TextInjector {
                                            valid: () -> Bool) async -> InjectionResult {
         let trusted = AXIsProcessTrusted()
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
-        NSLog("Nuvi/inject: trusted=\(trusted), frontmost=\(frontmost), characters=\(text.count)")
+        NuviLog.write("Nuvi/inject: trusted=\(trusted), frontmost=\(frontmost), characters=\(text.count)")
 
         switch preflightPolicy(isAccessibilityTrusted: trusted) {
         case .directTypingWithoutClipboard:
             // Without AX trust Nuvi cannot determine whether the focused field
             // is secure. Never put unknown text on NSPasteboard preemptively.
-            NSLog("Nuvi/inject: Accessibility NOT trusted → direct typing without clipboard")
-            return untrustedAttemptResult(didPostEvent: false)
+            NuviLog.write("Nuvi/inject: Accessibility NOT trusted → direct typing without clipboard")
+            return .manualFallback(.accessibilityMissing)
         case .classifyFocusedTarget:
             break
         }
@@ -334,7 +334,7 @@ public enum TextInjector {
         let secure = security == .secure
         let isInsideWebArea = element.map { containsWebArea(ancestorRoles: ancestorRoles(startingAt: $0)) } ?? false
         let hasReadableAXMetadata = security != .unknown
-        NSLog("Nuvi/inject: focused role=\(role), subrole=\(subrole), editableTarget=\(editable != nil)")
+        NuviLog.write("Nuvi/inject: focused role=\(role), subrole=\(subrole), editableTarget=\(editable != nil)")
 
         switch route(
             frontmost: frontmost,
@@ -346,20 +346,20 @@ public enum TextInjector {
             isInsideWebArea: isInsideWebArea
         ) {
         case .unknownFocusedTarget:
-            NSLog("Nuvi/inject: focused target unavailable → manual fallback")
-            return .manualFallback("Focused target could not be classified — nothing was copied")
+            NuviLog.write("Nuvi/inject: focused target unavailable → manual fallback")
+            return .manualFallback(.eventsNotSent)
 
         case .secureDirectTyping:
             // This MUST precede every route that touches NSPasteboard. AI editors
             // and browsers can both expose secure descendants.
-            NSLog("Nuvi/inject: secure field → direct typing")
+            NuviLog.write("Nuvi/inject: secure field → direct typing")
             return await typeUnicode(text, valid: valid)
                 ? .inserted
-                : .manualFallback("Could not type into the secure field — nothing was copied")
+                : .manualFallback(.eventsNotSent)
 
         case .aiEditorAXValue:
             guard let element else {
-                return .manualFallback("Focused target could not be classified — nothing was copied")
+                return .manualFallback(.eventsNotSent)
             }
             let target = editable ?? element
             let outcome = await axValueInsertVerified(target, text, insertion: .appendToEnd, valid: valid)
@@ -367,23 +367,19 @@ public enum TextInjector {
             case .inserted:
                 return .inserted
             case .manualFallback:
-                return .manualFallback(
-                    manualFallbackReason(for: outcome, targetName: "editor")
-                )
+                return .manualFallback(.notConfirmed)
             case .continueWith(.clipboardPaste):
                 return pasteAttemptResult(
-                    didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard),
-                    targetName: "editor"
+                    didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard)
                 )
             case .continueWith:
-                return .manualFallback("Editor insertion stopped before an unsafe fallback — nothing was copied or typed")
+                return .manualFallback(.eventsNotSent)
             }
 
         case .webClipboardPaste:
-            NSLog("Nuvi/inject: web target → clipboard paste")
+            NuviLog.write("Nuvi/inject: web target → clipboard paste")
             return pasteAttemptResult(
-                didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard),
-                targetName: "web field"
+                didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard)
             )
 
         case .nativeAccessibility:
@@ -395,16 +391,14 @@ public enum TextInjector {
             let outcome = await axSelectedTextInsertVerified(element, text, valid: valid)
             switch continuation(after: outcome, whenUnavailable: .nextAXTarget) {
             case .inserted:
-                NSLog("Nuvi/inject: verified direct AX insert")
+                NuviLog.write("Nuvi/inject: verified direct AX insert")
                 return .inserted
             case .manualFallback:
-                return .manualFallback(
-                    manualFallbackReason(for: outcome, targetName: "focused field")
-                )
+                return .manualFallback(.notConfirmed)
             case .continueWith(.nextAXTarget):
                 break
             case .continueWith:
-                return .manualFallback("Focused-field insertion stopped before an unsafe fallback — nothing was copied or typed")
+                return .manualFallback(.eventsNotSent)
             }
         }
 
@@ -412,33 +406,30 @@ public enum TextInjector {
             let outcome = await axSelectedTextInsertVerified(editable, text, valid: valid)
             switch continuation(after: outcome, whenUnavailable: .directTyping) {
             case .inserted:
-                NSLog("Nuvi/inject: verified direct AX insert via editable ancestor")
+                NuviLog.write("Nuvi/inject: verified direct AX insert via editable ancestor")
                 return .inserted
             case .manualFallback:
-                return .manualFallback(
-                    manualFallbackReason(for: outcome, targetName: "editable field")
-                )
+                return .manualFallback(.notConfirmed)
             case .continueWith(.directTyping):
                 break
             case .continueWith:
-                return .manualFallback("Editable-field insertion stopped before an unsafe fallback — nothing was copied or typed")
+                return .manualFallback(.eventsNotSent)
             }
-            NSLog("Nuvi/inject: direct Unicode typing")
+            NuviLog.write("Nuvi/inject: direct Unicode typing")
             return await typeUnicode(text, valid: valid)
                 ? .inserted
-                : .manualFallback("Could not type into the focused field — nothing was copied")
+                : .manualFallback(.eventsNotSent)
         }
 
-        guard valid() else { return .manualFallback("Focused target changed — nothing was copied") }
+        guard valid() else { return .manualFallback(.targetChanged) }
         if shouldPasteIntoNonEditableTarget(frontmost: frontmost, focusedRole: role) {
-            NSLog("Nuvi/inject: custom canvas/container target → clipboard paste (frontmost=\(frontmost), role=\(role))")
+            NuviLog.write("Nuvi/inject: custom canvas/container target → clipboard paste (frontmost=\(frontmost), role=\(role))")
             return pasteAttemptResult(
-                didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard),
-                targetName: "focused app"
+                didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard)
             )
         }
         writeClipboardOnly(text)
-        NSLog("Nuvi/inject: no editable target → clipboard")
+        NuviLog.write("Nuvi/inject: no editable target → clipboard")
         return .clipboardOnly("Copied to clipboard — no text field focused")
     }
 
@@ -448,24 +439,8 @@ public enum TextInjector {
         isAccessibilityTrusted ? .classifyFocusedTarget : .directTypingWithoutClipboard
     }
 
-    static func untrustedAttemptResult(didPostEvent: Bool) -> InjectionResult {
-        if didPostEvent {
-            return .manualFallback(
-                "Direct typing was attempted, but Accessibility is required to verify insertion — nothing was copied"
-            )
-        }
-        return .manualFallback(
-            "Could not attempt direct typing; grant Accessibility and try again — nothing was copied"
-        )
-    }
-
-    static func pasteAttemptResult(didPaste: Bool, targetName: String) -> InjectionResult {
-        guard didPaste else {
-            return .manualFallback(
-                "Could not paste into the \(targetName) — nothing was copied; clipboard restored; manual paste required"
-            )
-        }
-        return .inserted
+    static func pasteAttemptResult(didPaste: Bool) -> InjectionResult {
+        didPaste ? .inserted : .manualFallback(.eventsNotSent)
     }
 
     private static func focusedElement() -> AXUIElement? {
@@ -686,20 +661,6 @@ public enum TextInjector {
             return .continueWith(fallback)
         case .unsafePrewrite, .attemptedUnverified:
             return .manualFallback
-        }
-    }
-
-    private static func manualFallbackReason(
-        for outcome: AXWriteOutcome,
-        targetName: String
-    ) -> String {
-        switch outcome {
-        case .unsafePrewrite:
-            return "Could not safely read the \(targetName)'s existing text — nothing was copied or typed"
-        case .attemptedUnverified:
-            return "Text may have been inserted, but the \(targetName) did not confirm it — nothing else was copied or typed"
-        case .unavailable, .verified:
-            return "Insertion stopped before an unsafe fallback — nothing was copied or typed"
         }
     }
 
@@ -1161,7 +1122,7 @@ final class SystemLiveTextInjector: LiveTextInserting {
             guard session === active, !Task.isCancelled,
                   active.isValid, TextInjector.liveTargetIsStillFocused(active) else {
                 TextInjector.restoreLiveClipboard(active)
-                return .manualFallback("Live insertion stopped because its target changed")
+                return .manualFallback(.targetChanged)
             }
             guard TextInjector.liveDeliveryConfirmation(
                 updateSucceeded: updateSucceeded,
@@ -1169,7 +1130,7 @@ final class SystemLiveTextInjector: LiveTextInserting {
             ) == .inserted else {
                 let pasteboard = NSPasteboard.general
                 if let expected = active.lastClipboardChangeCount, pasteboard.changeCount != expected {
-                    return .manualFallback("Clipboard changed while confirming live insertion")
+                    return .manualFallback(.notConfirmed)
                 }
                 pasteboard.clearContents()
                 pasteboard.setString(text, forType: .string)
@@ -1185,7 +1146,7 @@ final class SystemLiveTextInjector: LiveTextInserting {
                 }
             }
             return .inserted
-        }) ?? .manualFallback("Live insertion cancelled — no further text was sent")
+        }) ?? .manualFallback(.targetChanged)
     }
 
     func cancel() {

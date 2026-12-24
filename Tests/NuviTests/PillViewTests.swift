@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Nuvi
 
@@ -34,6 +35,36 @@ final class PillViewTests: XCTestCase {
             XCTAssertEqual(PillDisplayText.stateLabel(
                 for: .listening, playbackName: "Spotify", showsAppIcon: true, language: language
             ), text, "The icon follows")
+        }
+    }
+
+    /// The pill gives messages two lines of 300 pt. The code comes last, so it has to fit too.
+    func testEveryFixedMessageFitsThePillInBothLanguages() {
+        let settings = SettingsStore.shared
+        let previous = settings.interfaceLanguage
+        defer { settings.interfaceLanguage = previous }
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let failures: [InsertionFailure] = [
+            .fieldNotRecognized, .eventsNotSent, .targetChanged, .notConfirmed, .accessibilityMissing
+        ]
+        var english: [String] = []
+        for language in [AppLanguage.english, .spanish] {
+            settings.interfaceLanguage = language.rawValue
+            let errors = failures.map(NuviError.insertion) + [
+                .micPermissionDenied, .micInUse, .noAudioReceived, .systemAudioSilent,
+                .assetUnavailable, .noSpeechDetected
+            ]
+            XCTAssertEqual(Set(errors.map(\.code)).count, errors.count, "One code per cause")
+            for text in errors.map(\.display) {
+                let height = (text as NSString).boundingRect(
+                    with: NSSize(width: 296, height: 1000), options: .usesLineFragmentOrigin,
+                    attributes: [.font: font]
+                ).height
+                XCTAssertLessThanOrEqual(height, 2 * (font.ascender - font.descender + font.leading) + 2, text)
+            }
+            if language == .english { english = errors.map(\.message) } else {
+                XCTAssertTrue(Set(english).isDisjoint(with: errors.map(\.message)), "Untranslated message")
+            }
         }
     }
 }

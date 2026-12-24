@@ -14,36 +14,12 @@ final class TextInjectorTests: XCTestCase {
         )
     }
 
-    func testUntrustedTypingAttemptNeverClaimsVerifiedInsertion() {
-        for didPostEvent in [true, false] {
-            switch TextInjector.untrustedAttemptResult(didPostEvent: didPostEvent) {
-            case .manualFallback(let message):
-                XCTAssertTrue(message.contains("nothing was copied"))
-            case .inserted:
-                XCTFail("Posting an unverified CGEvent must not claim insertion")
-            case .clipboardOnly:
-                XCTFail("Untrusted field safety must never select the clipboard")
-            }
+    func testAFailedPasteIsNeverReportedAsInserted() {
+        guard case .manualFallback(.eventsNotSent) = TextInjector.pasteAttemptResult(didPaste: false) else {
+            return XCTFail("A failed clipboard paste must not claim insertion")
         }
-    }
-
-    func testFailedClipboardPasteUsesManualFallbackForAIAndWebRoutes() {
-        for targetName in ["editor", "web field"] {
-            switch TextInjector.pasteAttemptResult(didPaste: false, targetName: targetName) {
-            case .manualFallback(let reason):
-                XCTAssertTrue(reason.contains("clipboard restored"))
-                XCTAssertTrue(reason.contains("manual paste required"))
-            case .inserted:
-                XCTFail("A failed clipboard paste must not claim insertion")
-            case .clipboardOnly:
-                XCTFail("A failed clipboard paste must require manual fallback")
-            }
-        }
-
-        if case .inserted = TextInjector.pasteAttemptResult(didPaste: true, targetName: "editor") {
-            // A successful paste keeps the existing inserted result.
-        } else {
-            XCTFail("A successful clipboard paste should report insertion")
+        guard case .inserted = TextInjector.pasteAttemptResult(didPaste: true) else {
+            return XCTFail("A successful clipboard paste should report insertion")
         }
     }
 

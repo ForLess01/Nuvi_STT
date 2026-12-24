@@ -205,6 +205,15 @@ installed-app acceptance. See the
 [current correction log](../odd/tasks/correctness-optimization.md) and the
 [historical PTT log](../odd/tasks/ptt-audio-liveness.md#l10--release-vpio-completely-after-every-ptt-2026-11-04).
 
+### Read the log
+
+The pill shows a code, such as `NUVI-O01`. The log says what happened around it, with the app and the
+kind of field, never the dictated text:
+
+```sh
+log show --last 10m --style compact --predicate 'subsystem == "com.nuvi.app"'
+```
+
 ## File-based engine probe
 
 Nuvi supports `--probe <audio-file> [locale]`. The runner attempts **SpeechAnalyzer,

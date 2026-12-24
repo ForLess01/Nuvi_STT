@@ -98,9 +98,6 @@ final class TextInsertionSchedulingTests: XCTestCase {
         XCTAssertFalse(typed)
         XCTAssertEqual(chunks.count, 1)
         XCTAssertEqual(chunks.first?.count, 32)
-        if case .manualFallback = TextInjector.untrustedAttemptResult(didPostEvent: true) {} else {
-            XCTFail("Untrusted output must never claim verification or choose clipboard")
-        }
     }
 
     func testReadbackWaitYieldsMainActorAndRevalidatesTarget() async {

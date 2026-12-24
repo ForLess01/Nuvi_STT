@@ -450,7 +450,7 @@ public final class DictationController: ObservableObject {
                     self.prewarmOperation = nil
                 }
             }
-            NSLog("Nuvi/session: pre-warming engine=\(targetEngine.identifier), locale=\(resolvedLocale)")
+            NuviLog.write("Nuvi/session: pre-warming engine=\(targetEngine.identifier), locale=\(resolvedLocale)")
             try await targetEngine.prepare(locale: Locale(identifier: resolvedLocale))
             try Task.checkCancellation()
             guard let self else { return }
@@ -489,7 +489,7 @@ public final class DictationController: ObservableObject {
         hasSpokenInCurrentSession = false
         hasHeardSound = false
         lastSoundAt = nil
-        NSLog("Nuvi/session: start requested")
+        NuviLog.write("Nuvi/session: start requested")
         stopRequested = false
         transcript = ""
         isLiveSession = false
@@ -508,11 +508,13 @@ public final class DictationController: ObservableObject {
             guard liveTextInjector.begin() else {
                 let error = NuviError.liveTargetUnavailable(
                     tr(
-                        "Focus an editable text field before starting Live",
-                        "Enfoca un campo de texto editable antes de iniciar Live"
+                        "Click a text field before starting Live",
+                        "Haz clic en un campo de texto antes de iniciar Live"
                     )
                 )
-                NSLog("Nuvi/notice [\(error.code)]: \(error.message)")
+                NuviLog.write("Nuvi/notice [\(error.code)]: \(error.message)")
+                // The last notice stays as the state after the pill hides; repeating it would show nothing.
+                state = .idle
                 state = .notice(error.display)
                 level = 0
                 spectrum = .zero
@@ -520,7 +522,7 @@ public final class DictationController: ObservableObject {
             }
             liveInsertionStarted = true
             isLiveSession = true
-            NSLog("Nuvi/live: editable target captured, engine=\(engine.identifier)")
+            NuviLog.write("Nuvi/live: editable target captured, engine=\(engine.identifier)")
         }
 
         let id = UUID()
@@ -549,7 +551,7 @@ public final class DictationController: ObservableObject {
 
     private func performStop() {
         guard state == .listening else { return }
-        NSLog("Nuvi/session: stop requested")
+        NuviLog.write("Nuvi/session: stop requested")
         cancelSilenceTimer()
         listeningLimit = nil
         state = .transcribing
@@ -594,7 +596,7 @@ public final class DictationController: ObservableObject {
 
     /// Discard the session entirely (Esc).
     public func cancel() {
-        NSLog("Nuvi/session: cancel requested")
+        NuviLog.write("Nuvi/session: cancel requested")
         cancelSilenceTimer()
         let cancelled = session
         let cancelledID = sessionID
@@ -630,7 +632,7 @@ public final class DictationController: ObservableObject {
                 silenceStopTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: nanos)
                     guard !Task.isCancelled, let self, self.ownsSession(id), self.state == .listening else { return }
-                    NSLog("Nuvi/session: auto-stopping due to detected silence")
+                    NuviLog.write("Nuvi/session: auto-stopping due to detected silence")
                     self.stop()
                 }
             }
@@ -643,7 +645,7 @@ public final class DictationController: ObservableObject {
         listeningLimit = timer.limit.map { limit in
             completionScheduler.schedule(after: limit) { [weak self] in
                 guard let self, self.ownsSession(id), self.state == .listening else { return }
-                NSLog("Nuvi/session: time limit reached")
+                NuviLog.write("Nuvi/session: time limit reached")
                 self.stop()
             }
         }
@@ -716,7 +718,7 @@ public final class DictationController: ObservableObject {
             guard ownsSession(id), !Task.isCancelled else { return }
             startClock(ownedBy: id)
             state = .listening
-            NSLog("Nuvi/session: listening")
+            NuviLog.write("Nuvi/session: listening")
             NuviSound.start()
 
             // If the user already released PTT during start-up, stop immediately.
@@ -762,7 +764,7 @@ public final class DictationController: ObservableObject {
     ) async throws {
         if let activePrewarm = prewarmOperation {
             if activePrewarm.key == preparationKey {
-                NSLog("Nuvi/session: awaiting in-flight pre-warm for engine=\(engine.identifier), locale=\(locale)")
+                NuviLog.write("Nuvi/session: awaiting in-flight pre-warm for engine=\(engine.identifier), locale=\(locale)")
                 let timing = AudioPhaseTiming("engine_prepare_coalesced", owner: id.uuidString)
                 defer { timing.finish() }
                 try await Self.awaitWithoutCancelling(activePrewarm.task)
@@ -770,7 +772,7 @@ public final class DictationController: ObservableObject {
             }
             cancelPrewarm()
         }
-        NSLog("Nuvi/session: preparing engine=\(engine.identifier), locale=\(locale)")
+        NuviLog.write("Nuvi/session: preparing engine=\(engine.identifier), locale=\(locale)")
         let timing = AudioPhaseTiming("engine_prepare", owner: id.uuidString)
         defer { timing.finish() }
         try await engine.prepare(locale: Locale(identifier: locale))
@@ -832,7 +834,7 @@ public final class DictationController: ObservableObject {
         guard ownsSession(id), !Task.isCancelled else { throw CancellationError() }
         history.add(output)
 
-        NSLog("Nuvi/session: delivering text, characters=\(output.count)")
+        NuviLog.write("Nuvi/session: delivering text, characters=\(output.count)")
         let restoreClipboard = SettingsStore.shared.restoreClipboard
         let result: InjectionResult
         if liveInsertionStarted {
@@ -848,10 +850,9 @@ public final class DictationController: ObservableObject {
             NuviSound.pasted()
         case .clipboardOnly(let reason):
             NuviSound.copied()
-            NSLog("Nuvi: \(reason)")
-        case .manualFallback(let reason):
-            NuviSound.error()
-            NSLog("Nuvi: \(reason)")
+            NuviLog.write("Nuvi/inject: \(reason)")
+        case .manualFallback:
+            break // `fail` announces it, with its sound.
         }
         return result
     }
@@ -861,8 +862,8 @@ public final class DictationController: ObservableObject {
         switch result {
         case .some(.clipboardOnly):
             complete(as: .copied, ownedBy: id)
-        case .some(.manualFallback(let reason)):
-            notice(.manualOutputRequired(reason), ownedBy: id)
+        case .some(.manualFallback(let failure)):
+            fail(.insertion(failure), ownedBy: id)
         case .some(.inserted):
             complete(as: .inserted, ownedBy: id)
         case .none:
@@ -932,13 +933,13 @@ public final class DictationController: ObservableObject {
         completionToken = nil
     }
 
-    /// Non-fatal feedback (clipboard fallback, nothing said). Frees the session so
+    /// Non-fatal feedback (nothing said, nothing playing). Frees the session so
     /// the user can immediately try again, and always leaves a coded log trail.
     private func notice(_ error: NuviError, ownedBy id: UUID) {
         guard ownsSession(id) else { return }
         cancelCompletionFeedback()
         cancelLiveInsertion()
-        NSLog("Nuvi/notice [\(error.code)]: \(error.message)")
+        NuviLog.write("Nuvi/notice [\(error.code)]: \(error.message)")
         state = .notice(error.display)
         level = 0
         spectrum = .zero
@@ -954,7 +955,7 @@ public final class DictationController: ObservableObject {
         guard ownsSession(id) else { return }
         cancelCompletionFeedback()
         cancelLiveInsertion()
-        NSLog("Nuvi/error [\(error.code)]: \(error.message)")
+        NuviLog.write("Nuvi/error [\(error.code)]: \(error.message)")
         audioControl.stop(id: id)
         NuviSound.error()
         state = .error(error.display)
@@ -976,13 +977,13 @@ public final class DictationController: ObservableObject {
             // Live is target-bound by design. Continuing after focus changes
             // could insert the next revision into the wrong field, so stop the
             // session instead of silently degrading to standard delivery.
-            NSLog("Nuvi/live: editable target lost; stopping live session")
+            NuviLog.write("Nuvi/live: editable target lost; stopping live session")
             liveTextInjector.cancel()
             liveInsertionStarted = false
             throw NuviError.liveTargetUnavailable(
                 tr(
-                    "Live stopped because the editable text field changed",
-                    "Live se detuvo porque cambió el campo de texto editable"
+                    "Live stopped: the text field changed",
+                    "Live se detuvo: cambió el campo de texto"
                 )
             )
         }
