@@ -294,7 +294,9 @@ public enum TextInjector {
         }
         return (try? await TextInsertionQueue.shared.run {
             guard valid() else { return .manualFallback(.targetChanged) }
-            return await insertUnserialized(text, restoreClipboard: restoreClipboard, valid: valid)
+            return await insertUnserialized(
+                text, restoreClipboard: restoreClipboard, wasSecure: initialSecurity == .secure, valid: valid
+            )
         }) ?? .manualFallback(.targetChanged)
     }
 
@@ -308,7 +310,7 @@ public enum TextInjector {
     }
 
     @MainActor
-    private static func insertUnserialized(_ text: String, restoreClipboard: Bool,
+    private static func insertUnserialized(_ text: String, restoreClipboard: Bool, wasSecure: Bool,
                                            valid: () -> Bool) async -> InjectionResult {
         let trusted = AXIsProcessTrusted()
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
@@ -342,6 +344,8 @@ public enum TextInjector {
             editableRole: editableRoleRead,
             editableSubrole: editableSubroleRead
         )
+        // One failed read must not turn a password field into an unknown one.
+        guard !wasSecure || security == .secure else { return .manualFallback(.targetChanged) }
         let secure = security == .secure
         let isInsideWebArea = element.map { containsWebArea(ancestorRoles: ancestorRoles(startingAt: $0)) } ?? false
         let hasReadableAXMetadata = security != .unknown
@@ -363,9 +367,11 @@ public enum TextInjector {
             // This MUST precede every route that touches NSPasteboard. AI editors
             // and browsers can both expose secure descendants.
             NuviLog.write("Nuvi/inject: secure field → direct typing")
-            return await typeUnicode(text, valid: valid)
-                ? .inserted
-                : .manualFallback(.eventsNotSent)
+            guard await typeUnicode(text, valid: valid) else {
+                return .manualFallback(valid() ? .eventsNotSent : .targetChanged)
+            }
+            NuviLog.write("Nuvi/inject: text typed, delivery unconfirmed")
+            return .inserted
 
         case .aiEditorAXValue:
             guard let element else { return copyUnrecognized(text) }
@@ -432,9 +438,11 @@ public enum TextInjector {
                 return .manualFallback(.eventsNotSent)
             }
             NuviLog.write("Nuvi/inject: direct Unicode typing")
-            return await typeUnicode(text, valid: valid)
-                ? .inserted
-                : .manualFallback(.eventsNotSent)
+            guard await typeUnicode(text, valid: valid) else {
+                return .manualFallback(valid() ? .eventsNotSent : .targetChanged)
+            }
+            NuviLog.write("Nuvi/inject: text typed, delivery unconfirmed")
+            return .inserted
         }
 
         guard valid() else { return .manualFallback(.targetChanged) }
@@ -519,6 +527,7 @@ public enum TextInjector {
         return .manualFallback(.fieldNotRecognized)
     }
 
+    static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
     static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
 
     @MainActor
@@ -630,14 +639,16 @@ public enum TextInjector {
         guard status == .success else {
             NuviLog.write("Nuvi/inject: the field refused the text (AXError \(status.rawValue))")
             // A refusal that left the field alone; a timeout may still be applied later.
-            let isUntouched = status != .cannotComplete
-                && prewriteValue(from: stringAttributeRead(element, kAXValueAttribute as String)) == .available(rawBefore)
-            return isUntouched ? .unavailable : .attemptedUnverified
+            guard status != .cannotComplete,
+                  await waitForTarget(nanoseconds: 100_000_000, valid: valid),
+                  stringAttributeRead(element, kAXValueAttribute as String) == .value(rawBefore)
+            else { return .attemptedUnverified }
+            return .unavailable
         }
         for _ in 0..<8 {
             guard await waitForTarget(nanoseconds: 50_000_000, valid: valid) else { return .attemptedUnverified }
             guard let rawAfter = stringAttribute(element, kAXValueAttribute as String) else { continue }
-            if confirmsInsertion(
+            if rawAfter != rawBefore, confirmsInsertion(
                 rawAfter, before: before, inserted: inserted, expected: expected,
                 metadata: editorTextMetadata(startingAt: element)
             ) { return .verified }
@@ -757,7 +768,14 @@ public enum TextInjector {
         let text = comparable(inserted)
         guard !text.isEmpty else { return false }
         func count(in value: String) -> Int { comparable(value).components(separatedBy: text).count - 1 }
-        return count(in: rawReadback) > count(in: before)
+        // `before` has no placeholder, so its words must not count as new text here either.
+        let after = sanitizedEditableValue(
+            rawReadback,
+            semanticPlaceholder: metadata.semanticPlaceholder,
+            committedCharacterCount: metadata.committedCharacterCount,
+            descriptionGhostTexts: metadata.descriptionGhostTexts
+        )
+        return count(in: after) > count(in: before)
     }
 
     /// Text without what editors rewrite on their own: quotes, dashes, ellipsis, capitals and spaces.
@@ -1013,6 +1031,10 @@ public enum TextInjector {
         editableRole: AXStringAttributeRead?,
         editableSubrole: AXStringAttributeRead?
     ) -> TargetSecurityClassification {
+        // First of all: an unknown field is copied, a password never is.
+        let subroleReads = [focusedSubrole] + [editableSubrole].compactMap { $0 }
+        if subroleReads.contains(.value("AXSecureTextField")) { return .secure }
+
         let roleReads = [focusedRole] + [editableRole].compactMap { $0 }
         guard roleReads.allSatisfy({ read in
             if case .value = read { return true }
@@ -1021,9 +1043,7 @@ public enum TextInjector {
             return .unknown
         }
 
-        let subroleReads = [focusedSubrole] + [editableSubrole].compactMap { $0 }
         if subroleReads.contains(.unreadable) { return .unknown }
-        if subroleReads.contains(.value("AXSecureTextField")) { return .secure }
         return .nonSecure
     }
 
@@ -1161,6 +1181,8 @@ public enum TextInjector {
             snapshot.restore(to: pasteboard, ifCurrentStringIs: text)
             return false
         }
+        // Clipboard managers that follow nspasteboard.org skip what is only passing through.
+        if restoreClipboard { pasteboard.setString("", forType: transientType) }
         let writeCount = pasteboard.changeCount
         guard sendPaste() else {
             snapshot.restore(to: pasteboard, ifCurrentStringIs: text, changeCount: writeCount)

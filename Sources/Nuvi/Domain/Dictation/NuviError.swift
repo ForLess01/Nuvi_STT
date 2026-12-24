@@ -87,7 +87,7 @@ public extension NuviError {
             return NuviError("NUVI-O02", trLocalized("The text could not be inserted", "No se pudo insertar el texto"))
         case .targetChanged:
             return NuviError("NUVI-O04", trLocalized(
-                "The text field changed before inserting", "El campo de texto cambió antes de insertar"
+                "The text field changed while inserting", "El campo de texto cambió al insertar"
             ))
         case .notConfirmed:
             return NuviError("NUVI-O05", trLocalized(

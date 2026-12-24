@@ -347,6 +347,38 @@ final class TextInjectorTests: XCTestCase {
         XCTAssertTrue(confirms("yes, yes", before: "yes", inserted: "yes"))
     }
 
+    func testWordsOfAMirroredPlaceholderAreNotTheInsertedText() {
+        let empty = TextInjector.EditorTextMetadata(
+            semanticPlaceholder: "How can I help you today?", committedCharacterCount: 0,
+            descriptionGhostTexts: ["Escribe una nota"]
+        )
+        for (shown, dictated) in [("How can I help you today?", "help"), ("Escribe una nota", "No")] {
+            XCTAssertFalse(TextInjector.confirmsInsertion(
+                shown, before: "", inserted: dictated, expected: dictated, metadata: empty
+            ), dictated)
+        }
+    }
+
+    /// An unknown field is copied, so one readable sign of a password is enough.
+    func testAPartlyReadablePasswordFieldIsStillSecure() {
+        let secure = TextInjector.AXStringAttributeRead.value("AXSecureTextField")
+        let field = TextInjector.AXStringAttributeRead.value("AXTextField")
+        XCTAssertEqual(TextInjector.classifyTargetSecurity(
+            focusedRole: .unreadable, focusedSubrole: secure, editableRole: nil, editableSubrole: nil), .secure)
+        XCTAssertEqual(TextInjector.classifyTargetSecurity(
+            focusedRole: field, focusedSubrole: secure, editableRole: field, editableSubrole: .unreadable), .secure)
+        XCTAssertEqual(TextInjector.classifyTargetSecurity(
+            focusedRole: field, focusedSubrole: .unreadable, editableRole: .unreadable, editableSubrole: secure), .secure)
+    }
+
+    func testATemporaryPasteIsMarkedForClipboardManagers() {
+        let pasteboard = NSPasteboard(name: .init("NuviTests.TextInjector.\(UUID().uuidString)"))
+        XCTAssertTrue(TextInjector.pasteViaClipboard(
+            "dictated", restoreClipboard: true, pasteboard: pasteboard, sendPaste: { true }
+        ))
+        XCTAssertTrue(pasteboard.types?.contains(.init("org.nspasteboard.TransientType")) == true)
+    }
+
     func testAnUnrecognizedFieldLeavesTheTextOnTheClipboard() {
         let pasteboard = NSPasteboard(name: .init("NuviTests.TextInjector.\(UUID().uuidString)"))
         guard case .manualFallback(.fieldNotRecognized) = TextInjector.copyUnrecognized("dictated", to: pasteboard) else {
