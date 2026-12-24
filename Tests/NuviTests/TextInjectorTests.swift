@@ -44,6 +44,23 @@ final class TextInjectorTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testTwoQuickPastesGiveBackTheOriginalClipboard() async throws {
+        let pasteboard = NSPasteboard(name: .init("NuviTests.TextInjector.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("original", forType: .string)
+        for text in ["first", "second"] {
+            XCTAssertTrue(TextInjector.pasteViaClipboard(
+                text, restoreClipboard: true, pasteboard: pasteboard, sendPaste: { true }
+            ))
+        }
+        // A slow app may read the clipboard well after the shortcut.
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(pasteboard.string(forType: .string), "second")
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(pasteboard.string(forType: .string), "original")
+    }
+
     func testClipboardRestoreDoesNotOverwriteNewOwnershipWithIdenticalText() {
         let pasteboard = NSPasteboard(name: .init("NuviTests.TextInjector.\(UUID().uuidString)"))
         pasteboard.clearContents()
@@ -274,14 +291,22 @@ final class TextInjectorTests: XCTestCase {
                     after: .attemptedUnverified,
                     whenUnavailable: unavailableFallback
                 ),
-                .manualFallback
+                .failed(.notConfirmed)
             )
+            XCTAssertEqual(
+                TextInjector.continuation(
+                    after: .interrupted,
+                    whenUnavailable: unavailableFallback
+                ),
+                .failed(.targetChanged)
+            )
+            // Nothing was written: pasting cannot duplicate the text.
             XCTAssertEqual(
                 TextInjector.continuation(
                     after: .unsafePrewrite,
                     whenUnavailable: unavailableFallback
                 ),
-                .manualFallback
+                .continueWith(.clipboardPaste)
             )
         }
     }
@@ -305,15 +330,52 @@ final class TextInjectorTests: XCTestCase {
         )
     }
 
-    func testSuccessfulAXWriteRequiresSanitizedReadbackMatch() {
-        XCTAssertEqual(
-            TextInjector.writeOutcome(didAttempt: true, setSucceeded: true, readbackMatches: true),
-            .verified
+    func testTheAppMayFormatTheInsertedText() {
+        let plain = TextInjector.EditorTextMetadata(
+            semanticPlaceholder: nil, committedCharacterCount: nil, descriptionGhostTexts: []
         )
-        XCTAssertEqual(
-            TextInjector.writeOutcome(didAttempt: true, setSucceeded: true, readbackMatches: false),
-            .attemptedUnverified
+        func confirms(_ after: String, before: String = "Hi", inserted: String = "\"it's\" done...") -> Bool {
+            TextInjector.confirmsInsertion(
+                after, before: before, inserted: inserted, expected: before + inserted, metadata: plain
+            )
+        }
+        XCTAssertTrue(confirms("Hi\"it's\" done..."))
+        XCTAssertTrue(confirms("Hi \u{201C}It\u{2019}s\u{201D}\u{00A0}done\u{2026}\n"))
+        XCTAssertFalse(confirms("Hi"), "Nothing arrived")
+        XCTAssertFalse(confirms("Hi there"), "Something else arrived")
+        XCTAssertFalse(confirms("yes!", before: "yes", inserted: "yes"), "It was already there")
+        XCTAssertTrue(confirms("yes, yes", before: "yes", inserted: "yes"))
+    }
+
+    func testAnUnrecognizedFieldLeavesTheTextOnTheClipboard() {
+        let pasteboard = NSPasteboard(name: .init("NuviTests.TextInjector.\(UUID().uuidString)"))
+        guard case .manualFallback(.fieldNotRecognized) = TextInjector.copyUnrecognized("dictated", to: pasteboard) else {
+            return XCTFail("The user must be told to paste it")
+        }
+        XCTAssertEqual(pasteboard.string(forType: .string), "dictated")
+        XCTAssertTrue(pasteboard.types?.contains(TextInjector.concealedType) == true, "It may be a password")
+    }
+
+    func testElectronAppsAreRecognizedByTheirFramework() throws {
+        let app = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).app")
+        defer { try? FileManager.default.removeItem(at: app) }
+        XCTAssertFalse(TextInjector.isElectronApp(app))
+        try FileManager.default.createDirectory(
+            at: app.appending(path: "Contents/Frameworks/Electron Framework.framework"), withIntermediateDirectories: true
         )
+        XCTAssertTrue(TextInjector.isElectronApp(app))
+    }
+
+    func testZenDiaAndHeliumAreBrowsers() {
+        for browser in ["app.zen-browser.zen", "company.thebrowser.dia", "net.imput.helium"] {
+            func route(isSecure: Bool) -> TextInjector.InjectionRoute {
+                TextInjector.route(
+                    frontmost: browser, focusedRole: "AXTextField", focusedSubrole: "?", isSecure: isSecure
+                )
+            }
+            XCTAssertEqual(route(isSecure: false), .webClipboardPaste)
+            XCTAssertEqual(route(isSecure: true), .secureDirectTyping)
+        }
     }
 
     func testPositiveCharacterCountPreservesDescriptionTextDuringReadback() {

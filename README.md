@@ -89,9 +89,11 @@ Open **System Settings → Privacy & Security** to review Nuvi's access:
 | Speech Recognition | Authorizing Apple's speech engine |
 | Accessibility | Inserting text into the focused application |
 
-Without Accessibility access, completed dictation can fall back to the clipboard
-for manual pasting. The pill distinguishes **Inserted** from **Copied** without
-showing the transcript. LIVE insertion is Beta: unsupported or secure fields
+Without Accessibility access, Nuvi types the text without being able to check it
+and asks for the permission. When it does not recognize the focused field, it
+leaves the text on the clipboard and says so. The pill distinguishes **Inserted**
+from **Copied** without showing the transcript, and failures end with a code such
+as `NUVI-O01`. LIVE insertion is Beta: unsupported or secure fields
 fail closed rather than forcing text into them.
 
 After rebuilding from source, a changed signing identity can affect permissions.

@@ -136,6 +136,15 @@ final class TextInsertionSchedulingTests: XCTestCase {
         XCTAssertEqual(captured, "original clipboard")
     }
 
+    func testUnicodeNeverSplitsAnEmojiBetweenChunks() async {
+        let text = String(repeating: "x", count: 31) + "😀 end"
+        var chunks: [[UniChar]] = []
+        let posted = await TextInjector.typeUnicode(text, valid: { true },
+            post: { chunks.append($0); return true }, sleep: { _ in })
+        XCTAssertTrue(posted)
+        XCTAssertEqual(chunks.map { String(decoding: $0, as: UTF16.self) }.joined(), text)
+    }
+
     func testUnicodePreservesChunkOrderForUnchangedOriginalTarget() async {
         let text = String(repeating: "abc", count: 30)
         var chunks: [[UniChar]] = []

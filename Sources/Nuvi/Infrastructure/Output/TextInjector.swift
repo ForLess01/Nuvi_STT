@@ -18,6 +18,9 @@ public enum InjectionResult: Sendable {
 ///      canvas/terminal containers after trusted AX inspection confirms safety.
 ///   4. Clipboard-only fallback when focus is on a non-text control or excluded
 ///      system shell (e.g. Finder, Dock, System Settings).
+///
+/// When the focused field cannot be recognized, not even after asking the app to turn
+/// its accessibility on, the text is left on the clipboard and the user is told.
 public enum TextInjector {
     struct LiveRevision: Equatable {
         let backspaceCount: Int
@@ -87,6 +90,9 @@ public enum TextInjector {
 
     enum AXWriteOutcome: Equatable {
         case unavailable
+        /// The target changed before anything was written.
+        case interrupted
+        /// The field does not say what it contains, so a write could not be checked.
         case unsafePrewrite
         case verified
         case attemptedUnverified
@@ -105,7 +111,7 @@ public enum TextInjector {
 
     enum AXContinuation: Equatable {
         case inserted
-        case manualFallback
+        case failed(InsertionFailure)
         case continueWith(AXUnavailableFallback)
     }
 
@@ -148,8 +154,12 @@ public enum TextInjector {
 
     @MainActor
     static func beginLiveSession() -> LiveSession? {
-        guard AXIsProcessTrusted(),
-              let element = focusedElement() else { return nil }
+        guard AXIsProcessTrusted() else { return nil }
+        guard let element = focusedElement() else {
+            // Too late for this attempt; the next one finds the field.
+            turnOnAccessibility()
+            return nil
+        }
 
         guard let editable = editableElement(startingAt: element) else { return nil }
         var targetProcessIdentifier: pid_t = 0
@@ -190,7 +200,7 @@ public enum TextInjector {
         // queued rollback may still own the temporary clipboard at begin().
         if !session.hasCapturedClipboard {
             if let hooks = session.hooks { hooks.capture?() }
-            else { session.clipboardSnapshot = PasteboardSnapshot.capture(from: .general) }
+            else { session.clipboardSnapshot = originalClipboard(of: .general) }
             session.hasCapturedClipboard = true
         }
         let revision = liveRevision(from: session.text, to: text)
@@ -273,8 +283,9 @@ public enum TextInjector {
             _ = try? await TextInsertionQueue.shared.run { await typeUnicode(text, valid: valid) }
             return .manualFallback(.accessibilityMissing)
         }
-        guard let original = focusedElement() else {
-            return .manualFallback(.eventsNotSent)
+        guard let original = await recognizedFocus(in: process) else {
+            return (try? await TextInsertionQueue.shared.run { copyUnrecognized(text) })
+                ?? .manualFallback(.targetChanged)
         }
         let initialSecurity = securityOfFocusedTarget(original)
         let valid = {
@@ -346,8 +357,7 @@ public enum TextInjector {
             isInsideWebArea: isInsideWebArea
         ) {
         case .unknownFocusedTarget:
-            NuviLog.write("Nuvi/inject: focused target unavailable → manual fallback")
-            return .manualFallback(.eventsNotSent)
+            return copyUnrecognized(text)
 
         case .secureDirectTyping:
             // This MUST precede every route that touches NSPasteboard. AI editors
@@ -358,16 +368,14 @@ public enum TextInjector {
                 : .manualFallback(.eventsNotSent)
 
         case .aiEditorAXValue:
-            guard let element else {
-                return .manualFallback(.eventsNotSent)
-            }
+            guard let element else { return copyUnrecognized(text) }
             let target = editable ?? element
             let outcome = await axValueInsertVerified(target, text, insertion: .appendToEnd, valid: valid)
             switch continuation(after: outcome, whenUnavailable: .clipboardPaste) {
             case .inserted:
                 return .inserted
-            case .manualFallback:
-                return .manualFallback(.notConfirmed)
+            case .failed(let failure):
+                return .manualFallback(failure)
             case .continueWith(.clipboardPaste):
                 return pasteAttemptResult(
                     didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard)
@@ -393,10 +401,14 @@ public enum TextInjector {
             case .inserted:
                 NuviLog.write("Nuvi/inject: verified direct AX insert")
                 return .inserted
-            case .manualFallback:
-                return .manualFallback(.notConfirmed)
+            case .failed(let failure):
+                return .manualFallback(failure)
             case .continueWith(.nextAXTarget):
                 break
+            case .continueWith(.clipboardPaste):
+                return pasteAttemptResult(
+                    didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard)
+                )
             case .continueWith:
                 return .manualFallback(.eventsNotSent)
             }
@@ -408,10 +420,14 @@ public enum TextInjector {
             case .inserted:
                 NuviLog.write("Nuvi/inject: verified direct AX insert via editable ancestor")
                 return .inserted
-            case .manualFallback:
-                return .manualFallback(.notConfirmed)
+            case .failed(let failure):
+                return .manualFallback(failure)
             case .continueWith(.directTyping):
                 break
+            case .continueWith(.clipboardPaste):
+                return pasteAttemptResult(
+                    didPaste: valid() && pasteViaClipboard(text, restoreClipboard: restoreClipboard)
+                )
             case .continueWith:
                 return .manualFallback(.eventsNotSent)
             }
@@ -440,7 +456,9 @@ public enum TextInjector {
     }
 
     static func pasteAttemptResult(didPaste: Bool) -> InjectionResult {
-        didPaste ? .inserted : .manualFallback(.eventsNotSent)
+        guard didPaste else { return .manualFallback(.eventsNotSent) }
+        NuviLog.write("Nuvi/inject: paste sent, delivery unconfirmed")
+        return .inserted
     }
 
     private static func focusedElement() -> AXUIElement? {
@@ -451,6 +469,57 @@ public enum TextInjector {
               CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
         return (raw as! AXUIElement)
     }
+
+    /// The focused element, once it says enough to tell a password field from the rest.
+    @MainActor
+    private static func recognizedFocus(in process: pid_t?) async -> AXUIElement? {
+        func isInFront() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == process }
+        func lookup() -> AXUIElement? {
+            focusedElement().flatMap { securityOfFocusedTarget($0) == .unknown ? nil : $0 }
+        }
+        if let element = lookup() { return element }
+        guard turnOnAccessibility() else { return nil }
+        // Chromium builds its tree after the answer.
+        for _ in 0..<12 {
+            guard await waitForTarget(nanoseconds: 50_000_000, valid: isInFront) else { return nil }
+            if let element = lookup() { return element }
+        }
+        return nil
+    }
+
+    /// Electron hides its fields until an assistive app asks for them:
+    /// https://www.electronjs.org/docs/latest/tutorial/accessibility
+    ///
+    /// - Returns: whether the frontmost app may answer differently now.
+    @discardableResult
+    private static func turnOnAccessibility() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return false }
+        let status = AXUIElementSetAttributeValue(
+            AXUIElementCreateApplication(app.processIdentifier),
+            "AXManualAccessibility" as CFString, kCFBooleanTrue
+        )
+        // Old Electron versions report a failure although they obey.
+        let isElectron = app.bundleURL.map(isElectronApp) ?? false
+        NuviLog.write("Nuvi/inject: no focused field in \(app.bundleIdentifier ?? "?"), electron=\(isElectron), accessibility request=\(status.rawValue)")
+        return status == .success || isElectron
+    }
+
+    static func isElectronApp(_ bundle: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: bundle.appending(path: "Contents/Frameworks/Electron Framework.framework").path
+        )
+    }
+
+    /// The user accepted that an unrecognized field may be a password: losing the text is worse.
+    static func copyUnrecognized(_ text: String, to pasteboard: NSPasteboard = .general) -> InjectionResult {
+        guard writeClipboardOnly(text, to: pasteboard) else { return .manualFallback(.eventsNotSent) }
+        // Clipboard managers that follow nspasteboard.org do not keep it.
+        pasteboard.setString("", forType: concealedType)
+        NuviLog.write("Nuvi/inject: field not recognized → copied")
+        return .manualFallback(.fieldNotRecognized)
+    }
+
+    static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
 
     @MainActor
     fileprivate static func liveTargetIsStillFocused(_ session: LiveSession) -> Bool {
@@ -521,7 +590,7 @@ public enum TextInjector {
     /// route because that could duplicate text that the target accepted slowly.
     @MainActor
     private static func axSelectedTextInsertVerified(_ element: AXUIElement, _ text: String, valid: () -> Bool) async -> AXWriteOutcome {
-        guard valid() else { return .unsafePrewrite }
+        guard valid() else { return .interrupted }
         var settable: DarwinBoolean = false
         guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
               settable.boolValue else {
@@ -547,17 +616,33 @@ public enum TextInjector {
         let expected = replacingSelection(in: before, range: range, with: text).value
 
         let status = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
-        guard status == .success else {
-            return writeOutcome(didAttempt: true, setSucceeded: false, readbackMatches: nil)
-        }
+        return await outcome(
+            of: status, on: element, rawBefore: rawBefore, before: before, inserted: text, expected: expected, valid: valid
+        )
+    }
 
-        guard await waitForTarget(nanoseconds: 80_000_000, valid: valid) else { return .attemptedUnverified }
-        guard let rawAfter = stringAttribute(element, kAXValueAttribute as String) else {
-            return writeOutcome(didAttempt: true, setSucceeded: true, readbackMatches: nil)
+    /// Waits for the field to show the text. Apps may answer late, or format what they receive.
+    @MainActor
+    private static func outcome(
+        of status: AXError, on element: AXUIElement, rawBefore: String, before: String,
+        inserted: String, expected: String, valid: () -> Bool
+    ) async -> AXWriteOutcome {
+        guard status == .success else {
+            NuviLog.write("Nuvi/inject: the field refused the text (AXError \(status.rawValue))")
+            // A refusal that left the field alone; a timeout may still be applied later.
+            let isUntouched = status != .cannotComplete
+                && prewriteValue(from: stringAttributeRead(element, kAXValueAttribute as String)) == .available(rawBefore)
+            return isUntouched ? .unavailable : .attemptedUnverified
         }
-        let afterMetadata = editorTextMetadata(startingAt: element)
-        let matches = readbackMatchesExpected(rawAfter, expected: expected, metadata: afterMetadata)
-        return writeOutcome(didAttempt: true, setSucceeded: true, readbackMatches: matches)
+        for _ in 0..<8 {
+            guard await waitForTarget(nanoseconds: 50_000_000, valid: valid) else { return .attemptedUnverified }
+            guard let rawAfter = stringAttribute(element, kAXValueAttribute as String) else { continue }
+            if confirmsInsertion(
+                rawAfter, before: before, inserted: inserted, expected: expected,
+                metadata: editorTextMetadata(startingAt: element)
+            ) { return .verified }
+        }
+        return .attemptedUnverified
     }
 
     private enum AXValueInsertion {
@@ -572,7 +657,7 @@ public enum TextInjector {
         insertion: AXValueInsertion = .selectedRange,
         valid: () -> Bool
     ) async -> AXWriteOutcome {
-        guard valid() else { return .unsafePrewrite }
+        guard valid() else { return .interrupted }
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success,
               settable.boolValue else {
@@ -608,31 +693,13 @@ public enum TextInjector {
         let next = replacement.value
 
         let status = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, next as CFString)
-        guard status == .success else {
-            return writeOutcome(didAttempt: true, setSucceeded: false, readbackMatches: nil)
-        }
-
-        guard await waitForTarget(nanoseconds: 80_000_000, valid: valid) else { return .attemptedUnverified }
-        guard let rawAfter = stringAttribute(element, kAXValueAttribute as String) else {
-            return writeOutcome(didAttempt: true, setSucceeded: true, readbackMatches: nil)
-        }
-        let afterMetadata = editorTextMetadata(startingAt: element)
-        let matches = readbackMatchesExpected(rawAfter, expected: next, metadata: afterMetadata)
-        let outcome = writeOutcome(didAttempt: true, setSucceeded: true, readbackMatches: matches)
+        let outcome = await outcome(
+            of: status, on: element, rawBefore: rawBefore, before: before, inserted: text, expected: next, valid: valid
+        )
         if outcome == .verified {
             moveCaret(of: element, to: replacement.caretLocation, in: next)
         }
         return outcome
-    }
-
-    static func writeOutcome(
-        didAttempt: Bool,
-        setSucceeded: Bool,
-        readbackMatches: Bool?
-    ) -> AXWriteOutcome {
-        guard didAttempt else { return .unavailable }
-        guard setSucceeded, readbackMatches == true else { return .attemptedUnverified }
-        return .verified
     }
 
     static func prewriteValue(from read: AXStringAttributeRead) -> AXPrewriteValue {
@@ -659,8 +726,13 @@ public enum TextInjector {
             return .inserted
         case .unavailable:
             return .continueWith(fallback)
-        case .unsafePrewrite, .attemptedUnverified:
-            return .manualFallback
+        case .unsafePrewrite:
+            // Nothing was written, and the app pastes at its own caret without being read.
+            return .continueWith(.clipboardPaste)
+        case .interrupted:
+            return .failed(.targetChanged)
+        case .attemptedUnverified:
+            return .failed(.notConfirmed)
         }
     }
 
@@ -675,6 +747,27 @@ public enum TextInjector {
             committedCharacterCount: metadata.committedCharacterCount,
             descriptionGhostTexts: metadata.descriptionGhostTexts
         ) == expected
+    }
+
+    /// The field shows exactly what was expected, or it gained the text with the app's own formatting.
+    static func confirmsInsertion(
+        _ rawReadback: String, before: String, inserted: String, expected: String, metadata: EditorTextMetadata
+    ) -> Bool {
+        if readbackMatchesExpected(rawReadback, expected: expected, metadata: metadata) { return true }
+        let text = comparable(inserted)
+        guard !text.isEmpty else { return false }
+        func count(in value: String) -> Int { comparable(value).components(separatedBy: text).count - 1 }
+        return count(in: rawReadback) > count(in: before)
+    }
+
+    /// Text without what editors rewrite on their own: quotes, dashes, ellipsis, capitals and spaces.
+    private static func comparable(_ value: String) -> String {
+        var result = value.lowercased()
+        for (typographic, plain) in [
+            ("\u{201C}", "\""), ("\u{201D}", "\""), ("\u{2018}", "'"), ("\u{2019}", "'"),
+            ("\u{2013}", "-"), ("\u{2014}", "-"), ("\u{2026}", "...")
+        ] { result = result.replacingOccurrences(of: typographic, with: plain) }
+        return result.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     static func editableValueRemovingGhostText(_ value: String, ghostTexts: Set<String>) -> String {
@@ -861,9 +954,11 @@ public enum TextInjector {
         var roles: [String] = []
         var current: AXUIElement? = element
         var depth = 0
-        while let candidate = current, depth < 12 {
+        // Web editors nest deeply; the walk ends as soon as the page is found.
+        while let candidate = current, depth < 40 {
             if let role = stringAttribute(candidate, kAXRoleAttribute as String) {
                 roles.append(role)
+                if role == "AXWebArea" { break }
             }
             current = parent(of: candidate)
             depth += 1
@@ -940,7 +1035,10 @@ public enum TextInjector {
         "company.thebrowser.Browser",
         "com.microsoft.edgemac",
         "org.mozilla.firefox",
-        "com.kagi.kagimacOS"
+        "com.kagi.kagimacOS",
+        "app.zen-browser.zen",
+        "company.thebrowser.dia",
+        "net.imput.helium"
     ]
 
     private static func isAIEditorTarget(_ bundleIdentifier: String) -> Bool {
@@ -1010,12 +1108,16 @@ public enum TextInjector {
 
         while offset < units.count {
             guard valid() else { return false }
-            let end = min(offset + chunkSize, units.count)
+            var end = min(offset + chunkSize, units.count)
+            // An emoji takes two units: apart, they are two unreadable characters.
+            if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) { end -= 1 }
             var chunk = Array(units[offset..<end])
             if let post {
                 guard post(chunk) else { return false }
                 postedEvent = true
             } else if let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) {
+                // A shortcut key that is still held would turn the text into a command.
+                event.flags = []
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                 event.post(tap: .cghidEventTap)
                 postedEvent = true
@@ -1054,7 +1156,7 @@ public enum TextInjector {
         pasteboard: NSPasteboard = .general,
         sendPaste: () -> Bool = sendPasteShortcut
     ) -> Bool {
-        let snapshot = PasteboardSnapshot.capture(from: pasteboard)
+        let snapshot = originalClipboard(of: pasteboard)
         guard writeClipboardOnly(text, to: pasteboard) else {
             snapshot.restore(to: pasteboard, ifCurrentStringIs: text)
             return false
@@ -1066,11 +1168,32 @@ public enum TextInjector {
         }
 
         guard restoreClipboard else { return true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+        pendingRestore = PendingRestore(pasteboard: pasteboard.name, changeCount: writeCount, original: snapshot)
+        // Slow apps read the clipboard long after the shortcut; too early, they paste the old contents.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if pendingRestore?.pasteboard == pasteboard.name, pendingRestore?.changeCount == writeCount {
+                pendingRestore = nil
+            }
             guard pasteboard.changeCount == writeCount else { return }
             snapshot.restore(to: pasteboard, ifCurrentStringIs: text)
         }
         return true
+    }
+
+    private struct PendingRestore {
+        let pasteboard: NSPasteboard.Name
+        let changeCount: Int
+        let original: PasteboardSnapshot
+    }
+
+    /// Main thread only, like every caller.
+    private static var pendingRestore: PendingRestore?
+
+    /// What the user had copied, also while a previous dictation is still on the clipboard.
+    private static func originalClipboard(of pasteboard: NSPasteboard) -> PasteboardSnapshot {
+        if let pendingRestore, pendingRestore.pasteboard == pasteboard.name,
+           pendingRestore.changeCount == pasteboard.changeCount { return pendingRestore.original }
+        return PasteboardSnapshot.capture(from: pasteboard)
     }
 
     @discardableResult
