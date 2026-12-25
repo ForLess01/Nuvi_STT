@@ -660,7 +660,7 @@ public final class DictationController: ObservableObject {
     private func startClock(ownedBy id: UUID) {
         let timer = listeningTimer()
         clock = timer == .off ? nil : ListeningClock(start: Date(), limit: timer.limit)
-        listeningLimit = timer.limit.map { limit in
+        listeningLimit = [timer.limit, engine.longestDictation].compactMap { $0 }.min().map { limit in
             completionScheduler.schedule(after: limit) { [weak self] in
                 guard let self, self.ownsSession(id), self.state == .listening else { return }
                 NuviLog.write("Nuvi/session: time limit reached")

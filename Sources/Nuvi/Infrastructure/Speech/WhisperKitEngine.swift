@@ -73,6 +73,11 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
     public let identifier = "whisperkit"
     public let resultScope = TranscriptionResultScope.session
 
+    /// The whole recording is kept for the final pass, about 4 MB per minute.
+    public let longestDictation: TimeInterval? = 60 * 60
+    /// The dictation ends before this. It only protects the memory if it does not.
+    static let maximumSamples = 16_000 * 61 * 60
+
     /// Explicit WhisperKit model variant. If not provided, falls back dynamically
     /// to the model selected in SettingsStore.
     private let customModelName: String?
@@ -136,61 +141,7 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
     public func transcribe(
         _ audio: AsyncStream<AVAudioPCMBuffer>
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let snapshot = modelSnapshot
-            let task = Task {
-                defer { withExtendedLifetime(snapshot) {} }
-                do {
-                    try Task.checkCancellation()
-                    guard let pipe else {
-                        throw TranscriptionError.engineUnavailable("WhisperKit not prepared")
-                    }
-
-                    // WhisperKit wants 16kHz mono Float samples.
-                    guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32,
-                                                     sampleRate: 16_000,
-                                                     channels: 1,
-                                                     interleaved: false) else {
-                        throw TranscriptionError.underlying("Could not build 16kHz format")
-                    }
-                    let converter = BufferConverter(targetFormat: target)
-
-                    // Keep the complete bounded session for the authoritative
-                    // final pass; LIVE decodes only the rolling window below.
-                    var samples: [Float] = []
-                    let maxSamples = 16_000 * 10 * 60 // 10 minutes at 16 kHz mono.
-                    for await buffer in audio {
-                        try Task.checkCancellation()
-                        if let converted = converter.convert(buffer),
-                           let channel = converted.floatChannelData {
-                            let count = Int(converted.frameLength)
-                            if samples.count + count > maxSamples {
-                                throw TranscriptionError.underlying("WhisperKit input exceeded 10 minute limit")
-                            }
-                            samples.append(contentsOf: UnsafeBufferPointer(start: channel[0], count: count))
-                        }
-                    }
-
-                    try Task.checkCancellation()
-                    guard !samples.isEmpty else {
-                        NSLog("Nuvi/whisperkit: no audio reached the engine")
-                        continuation.finish(throwing: NuviError.noAudioReceived)
-                        return
-                    }
-
-                    let options = DecodingOptions(language: languageCode)
-                    let results = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
-                    let text = results.map(\.text).joined(separator: " ")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-
-                    continuation.yield(.final(text))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: Self.normalizedTranscriptionError(error))
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        transcribe(audio, reportingPartials: false)
     }
 
     private final class SendableWhisperBox: @unchecked Sendable {
@@ -207,8 +158,6 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
         _ audio: AsyncStream<AVAudioPCMBuffer>,
         reportingPartials: Bool
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
-        guard reportingPartials else { return transcribe(audio) }
-
         guard let pipe else {
             return AsyncThrowingStream { $0.finish(throwing:
                 TranscriptionError.engineUnavailable("WhisperKit not prepared")) }
@@ -218,8 +167,11 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
         // does not introduce concurrent access.
         let box = SendableWhisperBox(pipe: pipe, snapshot: modelSnapshot)
         let options = DecodingOptions(language: languageCode)
-        return SpeechStreamSessions.whisper(audio: audio, cadence: Self.liveCadenceSamples(for: modelName)) {
-            samples in
+        return SpeechStreamSessions.whisper(
+            audio: audio,
+            minimumSamples: reportingPartials ? 32_000 : .max, // Standard only needs the final pass.
+            cadence: Self.liveCadenceSamples(for: modelName)
+        ) { samples in
             defer { withExtendedLifetime(box.snapshot) {} }
             return Self.joinedText(try await box.pipe.transcribe(audioArray: samples, decodeOptions: options))
         }

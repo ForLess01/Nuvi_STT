@@ -60,7 +60,8 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
 
     /// The input queue stays bounded and drops the newest converted slice when
     /// the analyzer falls behind, preserving temporal order of queued audio.
-    internal static let analyzerInputBufferCapacity = 8
+    /// It holds as much as the capture does, or it would lose what the capture kept.
+    internal static let analyzerInputBufferCapacity = AudioCaptureSession.streamBufferCapacity
 
     private var locale: Locale = Locale(identifier: "es-ES")
     private let preparationHooks: PreparationHooks
@@ -162,12 +163,12 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
                         }
                         inputCont.finish()
                         if droppedInputCount > 0 {
-                            NSLog("Nuvi/speech: dropped \(droppedInputCount) newest analyzer input buffers (bounded queue)")
+                            NuviLog.write("Nuvi/speech: dropped \(droppedInputCount) newest analyzer input buffers (bounded queue)")
                         }
                         do {
                             try await analyzer.finalizeAndFinishThroughEndOfInput()
                         } catch {
-                            NSLog("Nuvi/speech: finalize failed: \(String(describing: error))")
+                            NuviLog.write("Nuvi/speech: finalize failed: \(String(describing: error))")
                         }
                     }
 

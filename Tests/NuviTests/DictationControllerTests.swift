@@ -147,6 +147,27 @@ final class DictationControllerTests: XCTestCase {
         controller.cancel()
     }
 
+    /// An engine that cannot keep more audio ends the dictation instead of losing it.
+    func testTheEngineLimitEndsTheDictationUnlessTheTimerIsShorter() async {
+        for (timer, delay) in [(ListeningTimer.off, 90.0), (.oneMinute, 60)] {
+            let scheduler = ManualCompletionFeedbackScheduler()
+            let engine = FakeEngine()
+            engine.longestDictation = 90
+            let controller = DictationController(
+                audio: FakeAudioCapture(), engine: engine, history: HistoryStore(), vocabulary: VocabularyStore(),
+                modes: ModesStore(), textInjector: FakeTextInjector(), listeningTimer: { timer },
+                engineConfigurationID: nil, completionScheduler: scheduler
+            )
+            controller.start()
+            await waitUntil { controller.state == .listening }
+            XCTAssertEqual(scheduler.scheduledDelays, [delay])
+            XCTAssertEqual(controller.clock?.limit, timer.limit, "The pill only shows what the user chose")
+            scheduler.firePending()
+            XCTAssertEqual(controller.state, .transcribing)
+            controller.cancel()
+        }
+    }
+
     func testStoppingEarlyDropsTheTimeLimit() async {
         let scheduler = ManualCompletionFeedbackScheduler()
         let controller = makeTimedController(.oneMinute, scheduler: scheduler)
@@ -1769,6 +1790,7 @@ private final class FakeAudioCapture: AudioCapturing, @unchecked Sendable {
 private final class FakeEngine: TranscriptionEngine, @unchecked Sendable {
     let identifier: String
     var resultScope = TranscriptionResultScope.segment
+    var longestDictation: TimeInterval?
     var prepareError: Error?
     var preparationGate: PreparationGate?
     var events: [TranscriptionEvent] = []

@@ -52,6 +52,11 @@ final class SpeechAnalyzerEngineTests: XCTestCase {
         continuation.finish()
     }
 
+    /// A busy moment of the Mac must not lose words: slices last about 10 ms.
+    func testAnalyzerInputQueueHoldsSecondsOfAudio() {
+        XCTAssertGreaterThanOrEqual(SpeechAnalyzerEngine.analyzerInputBufferCapacity, 400)
+    }
+
     func testAnalyzerInputQueueReportsTerminationWithoutCountingItAsDrop() throws {
         let format = try XCTUnwrap(AVAudioFormat(
             commonFormat: .pcmFormatFloat32,

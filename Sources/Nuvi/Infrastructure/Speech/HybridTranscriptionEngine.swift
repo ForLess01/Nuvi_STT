@@ -11,6 +11,7 @@ import AVFoundation
 public final class HybridTranscriptionEngine: TranscriptionEngine, @unchecked Sendable {
     public let identifier = "hybrid"
     public var resultScope: TranscriptionResultScope { active.resultScope }
+    public var longestDictation: TimeInterval? { active.longestDictation }
 
     private let primary: TranscriptionEngine
     private let fallback: TranscriptionEngine

@@ -68,24 +68,17 @@ final class SpeechStreamSessionTests: XCTestCase {
         }
     }
 
-    func testWhisperLimitRejectsOversizedSessionBeforeFinalDecode() async {
+    /// A dictation that is too long is worth more than an error.
+    func testWhisperKeepsWhatWasHeardWhenItReachesTheLimit() async throws {
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream(bufferingPolicy: .bufferingOldest(8))
         for value in 0...4 { input.yield(makeBuffer(Float(value))) }
         input.finish()
         let output = SpeechStreamSessions.whisper(audio: audio, minimumSamples: 10, cadence: 1,
-                                                 windowCapacity: 2, maximumSamples: 4) { _ in
-            XCTFail("An oversized session must not reach the final decoder")
-            return "unexpected"
+                                                 windowCapacity: 2, maximumSamples: 4) { samples in
+            samples.map { "\(Int($0))" }.joined(separator: " ")
         }
-        do {
-            for try await _ in output { XCTFail("Unexpected transcript") }
-            XCTFail("Expected input limit error")
-        } catch {
-            guard case .underlying(let message) = error as? TranscriptionError else {
-                return XCTFail("Expected typed limit error, got \(error)")
-            }
-            XCTAssertEqual(message, "WhisperKit input exceeded 10 minute limit")
-        }
+        let final = try await finalText(output)
+        XCTAssertEqual(final, "0 1 2 3")
     }
 
     /// A model that hears one word per sample, named after its value.

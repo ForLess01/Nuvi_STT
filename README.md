@@ -115,8 +115,8 @@ engine and language.
 | --- | --- | --- |
 | **SpeechAnalyzer** · default | Apple's `SpeechAnalyzer` and `SpeechTranscriber` | Language availability depends on supported locales and installed Apple speech assets. |
 | **Auto** | SpeechAnalyzer with WhisperKit fallback | May need assets for either engine. |
-| **WhisperKit** | Whisper models through CoreML | Select and manage models in the Models Library. |
-| **Parakeet** | NVIDIA Parakeet TDT through FluidAudio | Activating a Parakeet model selects this engine. |
+| **WhisperKit** | Whisper models through CoreML | Select and manage models in the Models Library. One dictation lasts up to an hour, then it ends and is delivered. |
+| **Parakeet** | NVIDIA Parakeet TDT through FluidAudio | Activating a Parakeet model selects this engine. It detects the language by itself; v2 only understands English. |
 
 Engine and model changes apply to the next dictation. An active recording keeps
 its original configuration. Model sizes and memory figures in the library are

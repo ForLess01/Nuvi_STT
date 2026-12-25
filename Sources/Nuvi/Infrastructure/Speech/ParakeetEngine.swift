@@ -43,7 +43,17 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
     private var modelSnapshot: ModelReadSnapshot?
     private var preparedModelID: String?
 
+    private var alphabet: Language?
+
+    /// The hint for the decoder. With any other Latin language it also replaces common English
+    /// words, and "The Dark Side of the Moon" in a Spanish sentence was lost.
+    static func alphabet(for locale: Locale) -> Language? {
+        guard let language = locale.language.languageCode.flatMap({ Language(rawValue: $0.identifier) }) else { return nil }
+        return language.script == .latin ? .english : language
+    }
+
     public func prepare(locale: Locale) async throws {
+        alphabet = Self.alphabet(for: locale)
         let modelID = selectedModelId
         if models != nil, manager != nil, modelSnapshot != nil, preparedModelID == modelID { return }
         do {
@@ -137,6 +147,7 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
             }
         }
         let snapshot = modelSnapshot
+        let alphabet = alphabet
         return SpeechStreamSessions.incremental(audio: audio, reportingPartials: reportingPartials) { samples in
             defer { withExtendedLifetime(snapshot) {} }
             // Each pass is independent, so it starts from a fresh decoder state.
@@ -144,7 +155,7 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
             // The model often misses or changes the last word when the audio ends with it.
             let silence = min(16_000, max(0, ASRConstants.maxModelSamples - samples.count))
             let result = try await manager.transcribe(
-                samples + [Float](repeating: 0, count: silence), decoderState: &decoderState
+                samples + [Float](repeating: 0, count: silence), decoderState: &decoderState, language: alphabet
             )
             return Self.words(result.tokenTimings ?? [])
         }

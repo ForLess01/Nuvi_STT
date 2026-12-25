@@ -20,7 +20,7 @@ enum SpeechStreamSessions {
         minimumSamples: Int = 32_000,
         cadence: Int,
         windowCapacity: Int = WhisperKitEngine.liveWindowSamples,
-        maximumSamples: Int = 16_000 * 10 * 60,
+        maximumSamples: Int = WhisperKitEngine.maximumSamples,
         decode: @escaping @Sendable ([Float]) async throws -> String
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
         AsyncThrowingStream { continuation in
@@ -34,10 +34,14 @@ enum SpeechStreamSessions {
                     var nextHypothesisAt = minimumSamples
                     for await buffer in audio {
                         try Task.checkCancellation()
-                        let count = try await intake.append(buffer)
+                        let count = await intake.append(buffer)
                         if count >= nextHypothesisAt {
                             refresh.yield(())
                             nextHypothesisAt = count + cadence
+                        }
+                        if count >= maximumSamples {
+                            NuviLog.write("Nuvi/whisperkit: audio limit reached, transcribing what was heard")
+                            break
                         }
                     }
                     try Task.checkCancellation()
@@ -330,13 +334,12 @@ private actor WhisperIntake {
             commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!)
     }
 
-    func append(_ buffer: AVAudioPCMBuffer) throws -> Int {
+    func append(_ buffer: AVAudioPCMBuffer) -> Int {
         guard let converted = converter.convert(buffer),
               let channel = converted.floatChannelData else { return samples.count }
-        let source = UnsafeBufferPointer(start: channel[0], count: Int(converted.frameLength))
-        guard samples.count + source.count <= maximumSamples else {
-            throw TranscriptionError.underlying("WhisperKit input exceeded 10 minute limit")
-        }
+        let source = UnsafeBufferPointer(
+            start: channel[0], count: min(Int(converted.frameLength), maximumSamples - samples.count)
+        )
         samples.append(contentsOf: source)
         window.append(contentsOf: source)
         return samples.count

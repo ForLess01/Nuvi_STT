@@ -16,6 +16,9 @@ public protocol TranscriptionEngine: AnyObject, Sendable {
     /// has no default: a wrong guess silently drops or duplicates words.
     var resultScope: TranscriptionResultScope { get }
 
+    /// The most audio one dictation can hold in seconds, or nil when there is no limit.
+    var longestDictation: TimeInterval? { get }
+
     /// Prepare for a locale and engine configuration: download/allocate models
     /// if the adapter needs to. Called once before the first session for that
     /// configuration and locale pair.
@@ -38,6 +41,8 @@ public protocol TranscriptionEngine: AnyObject, Sendable {
 }
 
 public extension TranscriptionEngine {
+    var longestDictation: TimeInterval? { nil }
+
     func transcribe(
         _ audio: AsyncStream<AVAudioPCMBuffer>,
         reportingPartials: Bool

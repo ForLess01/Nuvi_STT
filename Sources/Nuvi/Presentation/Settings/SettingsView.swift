@@ -261,7 +261,7 @@ private struct ConfigurationPanel: View {
             SectionHeader(text: tr("Interface", "Interfaz"))
             Card {
                 SettingRow(title: tr("App language", "Idioma de la app"),
-                           subtitle: tr("Language of the Settings window", "Idioma de la ventana de Configuración")) {
+                           subtitle: tr("Language of the menus, messages and Settings", "Idioma de los menús, los mensajes y Configuración")) {
                     Picker("", selection: $loc.language) {
                         ForEach(AppLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
@@ -271,7 +271,7 @@ private struct ConfigurationPanel: View {
 
             SectionHeader(text: tr("Transcription", "Transcripción"))
             Card {
-                SettingRow(title: tr("Language", "Idioma")) {
+                SettingRow(title: tr("Language", "Idioma"), subtitle: languageSubtitle) {
                     Picker("", selection: $locale) {
                         ForEach(localeCodes, id: \.self) { Text(localeName($0)).tag($0) }
                     }
@@ -466,6 +466,13 @@ private struct ConfigurationPanel: View {
         selectedModelID = SettingsStore.shared.selectedModelID
         launchAtLoginStatus = SMAppService.mainApp.status
         launchAtLogin = (launchAtLoginStatus == .enabled)
+    }
+
+    private var languageSubtitle: String? {
+        engine == .parakeet
+            ? tr("Parakeet detects the language by itself. Parakeet v2 only understands English.",
+                 "Parakeet detecta el idioma por sí solo. Parakeet v2 solo entiende inglés.")
+            : nil
     }
 
     private var liveModeSubtitle: String {
