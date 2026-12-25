@@ -61,8 +61,10 @@ public final class HistoryStore: ObservableObject {
     private let fileManager: HistoryFileManager
     private let retention: () -> HistoryRetention
     private let now: () -> Date
+    private let retryInterval: TimeInterval
     private var pendingDeletion: DispatchWorkItem?
-    private var deletionFailed = false
+    private var retryAt: Date?
+    private var legacyDeletionFailed = false
     private var persistenceGeneration = 0
     private var stateURL: URL? { persistenceURL?.appendingPathExtension("state") }
     /// The history was deleted and nothing was saved since.
@@ -78,6 +80,7 @@ public final class HistoryStore: ObservableObject {
         isHistoryEnabled: @escaping () -> Bool = { SettingsStore.shared.saveHistory },
         fileManager: FileManager = .default,
         retention: @escaping () -> HistoryRetention = { .never },
+        retryInterval: TimeInterval = 300,
         now: @escaping () -> Date = { Date() }
     ) {
         self.persistenceURL = persistenceURL
@@ -85,6 +88,7 @@ public final class HistoryStore: ObservableObject {
         self.isHistoryEnabled = isHistoryEnabled
         self.fileManager = HistoryFileManager(fileManager)
         self.retention = retention
+        self.retryInterval = retryInterval
         self.now = now
         guard isHistoryEnabled() else {
             purgePersistedHistory()
@@ -103,7 +107,7 @@ public final class HistoryStore: ObservableObject {
         if let first = entries.map(\.date).min() { return first }
         let files = [persistenceURL, legacyPersistenceURL].compactMap { $0 }
             .filter { fileManager.value.fileExists(atPath: $0.path) }
-        if !files.isEmpty, deletionFailed || isCleared { return .distantPast }
+        if !files.isEmpty, retryAt != nil || isCleared { return .distantPast }
         return files
             .compactMap { try? fileManager.value.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
             .min()
@@ -129,18 +133,43 @@ public final class HistoryStore: ObservableObject {
         return true
     }
 
-    /// At launch and when the user chooses another period.
+    /// At launch, on a period change, and when either deadline arrives.
     func applyRetention() {
-        deleteIfExpired()
+        if !deleteIfExpired(), let retryAt, retryAt <= now() {
+            if entries.isEmpty {
+                purgePersistedHistory()
+            } else {
+                // Never unlink a primary file that may already contain new dictations.
+                // An atomic save replaces the expired text with the current snapshot.
+                self.retryAt = now().addingTimeInterval(retryInterval)
+                save()
+            }
+        }
+        scheduleDeletion()
+    }
+
+    private func recordDeletionResult(_ message: String?, legacyFailed: Bool) {
+        legacyDeletionFailed = legacyFailed
+        if message == nil {
+            retryAt = nil
+        } else if (retryAt ?? .distantPast) <= now() {
+            retryAt = now().addingTimeInterval(retryInterval)
+        }
+        report(message)
         scheduleDeletion()
     }
 
     private func scheduleDeletion() {
         pendingDeletion?.cancel()
         pendingDeletion = nil
-        guard let seconds = retention().seconds, let oldest else { return }
-        // What could not be deleted is tried again in a while, not in a loop.
-        let wait = max(oldest.addingTimeInterval(seconds).timeIntervalSince(now()), lastPersistenceError == nil ? 0.1 : 300)
+        // Adding a dictation must not postpone cleanup, or shorten the new period.
+        var deadline = retryAt
+        if (!entries.isEmpty || retryAt == nil), let seconds = retention().seconds, let oldest {
+            let expiry = oldest.addingTimeInterval(seconds)
+            deadline = min(deadline ?? expiry, expiry)
+        }
+        guard let deadline else { return }
+        let wait = max(deadline.timeIntervalSince(now()), 0.1)
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.applyRetention() }
         }
@@ -236,7 +265,11 @@ public final class HistoryStore: ObservableObject {
             }
             NuviLog.write("Nuvi/history: retired the copy of an older version")
         } catch {
-            report(error.localizedDescription)
+            if retention() == .never {
+                report(error.localizedDescription)
+            } else {
+                recordDeletionResult(error.localizedDescription, legacyFailed: true)
+            }
         }
     }
 
@@ -255,20 +288,34 @@ public final class HistoryStore: ObservableObject {
         guard let persistenceURL, let stateURL else { return }
         let snapshot = entries
         let fileManager = fileManager
+        let retrying = retryAt != nil
+        let leftover = legacyDeletionFailed ? legacyPersistenceURL : nil
         persistenceGeneration += 1
         let generation = persistenceGeneration
         persistenceQueue.async { [weak self] in
-            let message: String?
+            var failures: [String] = []
+            var legacyFailed = false
+            if let leftover, leftover != persistenceURL, fileManager.value.fileExists(atPath: leftover.path) {
+                do { try fileManager.value.removeItem(at: leftover) }
+                catch {
+                    legacyFailed = true
+                    failures.append(error.localizedDescription)
+                }
+            }
             do {
                 try fileManager.value.createDirectory(
                     at: persistenceURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Self.writePrivate(try JSONEncoder().encode(snapshot), to: persistenceURL, manager: fileManager.value)
                 try Self.writePrivate(Data("migrated".utf8), to: stateURL, manager: fileManager.value)
-                message = nil
-            } catch { message = error.localizedDescription }
+            } catch { failures.append(error.localizedDescription) }
+            let message = failures.isEmpty ? nil : failures.joined(separator: "; ")
             Task { @MainActor [weak self] in
                 guard let self, self.persistenceGeneration == generation else { return }
-                self.report(message)
+                if retrying {
+                    self.recordDeletionResult(message, legacyFailed: legacyFailed)
+                } else {
+                    self.report(message)
+                }
             }
         }
     }
@@ -278,7 +325,9 @@ public final class HistoryStore: ObservableObject {
         persistenceGeneration += 1
         guard let persistenceURL, let stateURL else { return }
         let fileManager = fileManager
-        let urls = Set([persistenceURL, legacyPersistenceURL].compactMap { $0 })
+        let legacy = legacyPersistenceURL
+        let urls = Set([persistenceURL, legacy].compactMap { $0 })
+        var legacyFailed = false
         let failures: [String] = persistenceQueue.sync {
             var failures: [String] = []
             do {
@@ -288,13 +337,14 @@ public final class HistoryStore: ObservableObject {
             } catch { failures.append(error.localizedDescription) }
             for url in urls where fileManager.value.fileExists(atPath: url.path) {
                 do { try fileManager.value.removeItem(at: url) }
-                catch { failures.append(error.localizedDescription) }
+                catch {
+                    if url == legacy { legacyFailed = true }
+                    failures.append(error.localizedDescription)
+                }
             }
             return failures
         }
-        deletionFailed = !failures.isEmpty
-        report(failures.isEmpty ? nil : failures.joined(separator: "; "))
-        scheduleDeletion()
+        recordDeletionResult(failures.isEmpty ? nil : failures.joined(separator: "; "), legacyFailed: legacyFailed)
     }
 
     /// Waits for the last save, before quitting.

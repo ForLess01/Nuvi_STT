@@ -157,6 +157,65 @@ final class HistoryRetentionTests: XCTestCase {
         XCTAssertFalse(store.deleteIfExpired(), "there is nothing left to delete")
     }
 
+    func testRetryReplacesLockedHistoryWithOnlyTheNewDictations() throws {
+        retention = .hour
+        try write([("expired", 3_600)], to: file)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
+        let store = makeStore()
+        XCTAssertNotNil(store.lastPersistenceError)
+        store.add("first new dictation")
+        store.flushPersistence()
+        XCTAssertEqual(try JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: file)).map(\.text), ["expired"])
+        now += 250
+        store.add("second new dictation")
+        store.flushPersistence()
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path)
+        now += 51
+        store.applyRetention()
+        store.flushPersistence()
+        XCTAssertEqual(store.nextDeletion, now.addingTimeInterval(3_600 - 301))
+        XCTAssertEqual(store.entries.map(\.text), ["second new dictation", "first new dictation"])
+        XCTAssertEqual(makeStore().entries, store.entries)
+    }
+
+    func testRetryRunsOnItsOwnAfterDictatingWhileLocked() async throws {
+        now = Date()
+        try write([("expired", 3_601)], to: file)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
+        let store = HistoryStore(persistenceURL: file, isHistoryEnabled: { true },
+                                 retention: { .hour }, retryInterval: 0.2)
+        store.add("keep")
+        store.flushPersistence()
+        XCTAssertNotNil(store.lastPersistenceError)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path)
+
+        let deadline = Date().addingTimeInterval(5)
+        while store.lastPersistenceError != nil, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(store.lastPersistenceError)
+        XCTAssertEqual(makeStore().entries.map(\.text), ["keep"])
+    }
+
+    func testRetryRemovesLockedLegacyCopyWithoutClearingTheNewHistory() throws {
+        retention = .hour
+        try write([("expired", 3_600)], to: file)
+        try write([("old copy", 4_000)], to: old)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: old.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: old.path) }
+        let store = makeStore()
+        store.add("keep")
+        store.flushPersistence()
+        XCTAssertTrue(exists(old))
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: old.path)
+        now += 301
+        store.applyRetention()
+        store.flushPersistence()
+        XCTAssertFalse(exists(old))
+        XCTAssertEqual(store.entries.map(\.text), ["keep"])
+        XCTAssertEqual(makeStore().entries, store.entries)
+    }
+
     func testAFailedDeletionIsNotForgottenAfterARelaunch() throws {
         retention = .month
         try write([("text", 30 * 86_400)], to: file)
