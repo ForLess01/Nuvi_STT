@@ -62,8 +62,11 @@ public final class HistoryStore: ObservableObject {
     private let retention: () -> HistoryRetention
     private let now: () -> Date
     private var pendingDeletion: DispatchWorkItem?
+    private var deletionFailed = false
     private var persistenceGeneration = 0
     private var stateURL: URL? { persistenceURL?.appendingPathExtension("state") }
+    /// The history was deleted and nothing was saved since.
+    private var isCleared: Bool { stateURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } == "cleared" }
     private let persistenceQueue = DispatchQueue(label: "nuvi.history.persistence", qos: .utility)
 
     /// A nil URL is deliberately memory-only. Production uses `shared`, while
@@ -94,10 +97,14 @@ public final class HistoryStore: ObservableObject {
 
     // MARK: Automatic deletion
 
-    /// The date of the oldest text. A file that cannot be read counts from its last change.
+    /// The date of the oldest text. A file that cannot be read counts from its last change, and one
+    /// that should already be gone is always due.
     private var oldest: Date? {
         if let first = entries.map(\.date).min() { return first }
-        return [persistenceURL, legacyPersistenceURL].compactMap { $0 }
+        let files = [persistenceURL, legacyPersistenceURL].compactMap { $0 }
+            .filter { fileManager.value.fileExists(atPath: $0.path) }
+        if !files.isEmpty, deletionFailed || isCleared { return .distantPast }
+        return files
             .compactMap { try? fileManager.value.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
             .min()
     }
@@ -202,7 +209,7 @@ public final class HistoryStore: ObservableObject {
 
     private func load() {
         guard let persistenceURL else { return }
-        if let stateURL, (try? String(contentsOf: stateURL, encoding: .utf8)) == "cleared" { return }
+        if isCleared { return }
         guard fileManager.value.fileExists(atPath: persistenceURL.path) else { return }
         do {
             let data = try Data(contentsOf: persistenceURL)
@@ -285,6 +292,7 @@ public final class HistoryStore: ObservableObject {
             }
             return failures
         }
+        deletionFailed = !failures.isEmpty
         report(failures.isEmpty ? nil : failures.joined(separator: "; "))
         scheduleDeletion()
     }

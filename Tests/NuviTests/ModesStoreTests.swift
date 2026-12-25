@@ -62,6 +62,13 @@ final class ModesStoreTests: XCTestCase {
         }
     }
 
+    func testModesThatCannotBeReadAreNotReplaced() {
+        let saved = Data("[{\"from\": \"a newer version\"}]".utf8)
+        defaults.set(saved, forKey: "nuvi.modes")
+        XCTAssertEqual(ModesStore(defaults: defaults, language: .english).modes.map(\.name), ["Default"])
+        XCTAssertEqual(defaults.data(forKey: "nuvi.modes"), saved)
+    }
+
     func testModesSavedByAnOlderVersionStillLoad() throws {
         let id = UUID()
         let old = #"[{"name":"Work","formatting":"lowercase","id":"\#(id)","useVocabulary":true,"prefix":"","suffix":"!"}]"#

@@ -1310,7 +1310,7 @@ private struct HistoryPanel: View {
     }
 
     private func choose(_ period: HistoryRetention) {
-        if store.wouldDeleteNow(with: period), !store.entries.isEmpty { periodToConfirm = period } else { apply(period) }
+        if store.wouldDeleteNow(with: period) { periodToConfirm = period } else { apply(period) }
     }
 
     private func apply(_ period: HistoryRetention) {

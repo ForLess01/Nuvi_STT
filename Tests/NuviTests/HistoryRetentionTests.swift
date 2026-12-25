@@ -144,10 +144,48 @@ final class HistoryRetentionTests: XCTestCase {
         XCTAssertTrue(store.entries.isEmpty)
         XCTAssertNotNil(store.lastPersistenceError)
         XCTAssertTrue(exists(file))
+
+        // The file was saved a moment ago. That must not give the text another whole period.
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        now += 301
+        XCTAssertTrue(store.deleteIfExpired())
+        XCTAssertTrue(exists(file))
         manager.refuses = false
-        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3_600)], ofItemAtPath: file.path)
         XCTAssertTrue(store.deleteIfExpired())
         XCTAssertNil(store.lastPersistenceError)
+        XCTAssertFalse(exists(file))
+        XCTAssertFalse(store.deleteIfExpired(), "there is nothing left to delete")
+    }
+
+    func testAFailedDeletionIsNotForgottenAfterARelaunch() throws {
+        retention = .month
+        try write([("text", 30 * 86_400)], to: file)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        let manager = StubbornFiles()
+        _ = makeStore(fileManager: manager)
+        XCTAssertTrue(exists(file))
+
+        let again = makeStore(fileManager: manager)
+        XCTAssertTrue(again.entries.isEmpty)
+        XCTAssertNotNil(again.lastPersistenceError, "Settings must not say that all is well")
+
+        manager.refuses = false
+        XCTAssertNil(makeStore(fileManager: manager).lastPersistenceError)
+        XCTAssertFalse(exists(file))
+    }
+
+    func testAFolderThatRefusesEverythingIsAlsoTriedAgain() throws {
+        retention = .hour
+        try write([("text", 60)], to: file)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        let store = makeStore()
+        now += 3_600
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
+        XCTAssertTrue(store.deleteIfExpired())
+        XCTAssertTrue(exists(file))
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        XCTAssertTrue(store.deleteIfExpired())
         XCTAssertFalse(exists(file))
     }
 

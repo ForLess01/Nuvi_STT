@@ -30,7 +30,7 @@ public struct AppModel: Identifiable, Codable, Equatable {
     /// Seconds of speech it transcribes in one second.
     public var speed: Double?
     public var sizeBytes: Int64
-    /// Memory in use after transcribing, the Neural Engine's included.
+    /// Peak memory while transcribing, the Neural Engine's included.
     public var ramBytes: Int64?
     /// How many languages it understands.
     public var languages: Int

@@ -137,7 +137,9 @@ recordings for every model. Your voice, microphone and Mac will give others.
   password field is never stored.
 - **The history can delete itself.** In **Settings → History**, choose every
   hour, 24 hours, 7 days or 30 days. When the oldest text reaches that age, all
-  of the history is deleted, with nothing left in the Trash. Off by default.
+  of the history is deleted, without going through the Trash. Off by default.
+  A history file of an older version that Nuvi had already moved to the Trash
+  stays there until you empty it.
   Copies made by Time Machine or another backup are out of Nuvi's reach.
 - **Translation is optional and Beta.** Output can remain in the original
   language or target English (US), English (UK), Portuguese (Brazil), Spanish,

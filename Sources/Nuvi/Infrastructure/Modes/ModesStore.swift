@@ -150,16 +150,19 @@ public final class ModesStore: ObservableObject {
     init(defaults: UserDefaults = .standard, language: AppLanguage = LocalizationStore.currentLanguage()) {
         self.defaults = defaults
         var loadedModes: [Mode]
-        if let data = defaults.data(forKey: "nuvi.modes"),
-           let decoded = try? JSONDecoder().decode([Mode].self, from: data),
+        let saved = defaults.data(forKey: "nuvi.modes")
+        var isReadable = saved == nil
+        if let saved,
+           let decoded = try? JSONDecoder().decode([Mode].self, from: saved),
            !decoded.isEmpty {
             loadedModes = decoded
+            isReadable = true
         } else {
             loadedModes = [.default]
         }
 
         // Once, and only to somebody who never made or changed a mode.
-        let addsStarters = !defaults.bool(forKey: "nuvi.modes.starters")
+        let addsStarters = isReadable && !defaults.bool(forKey: "nuvi.modes.starters")
             && loadedModes == [Mode(id: loadedModes[0].id, name: Mode.default.name)]
         if addsStarters {
             var starters = Mode.starters(in: language)
