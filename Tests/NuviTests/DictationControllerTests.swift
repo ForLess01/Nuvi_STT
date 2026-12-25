@@ -282,6 +282,23 @@ final class DictationControllerTests: XCTestCase {
         }
     }
 
+    /// A dictated password must not stay in the history, whether or not it reached the field.
+    func testHistoryKeepsWhatWasDictatedExceptPasswords() async {
+        let results: [InjectionResult] = [.inserted, .manualFallback(.eventsNotSent)]
+        for (result, isPrivate) in results.flatMap({ [($0, true), ($0, false)] }) {
+            let history = HistoryStore(isHistoryEnabled: { true })
+            let engine = FakeEngine()
+            engine.events = [.final("dictated")]
+            let injector = FakeTextInjector(result: result, isPrivate: isPrivate)
+            let controller = DictationController(audio: FakeAudioCapture(), engine: engine, history: history,
+                                                 vocabulary: VocabularyStore(), modes: ModesStore(), textInjector: injector)
+            controller.start()
+            await waitUntil { !injector.insertedTexts.isEmpty && controller.state != .listening }
+            XCTAssertEqual(history.entries.map(\.text), isPrivate ? [] : ["dictated"], "\(result)")
+            controller.cancel()
+        }
+    }
+
     func testStoppingInSilenceDoesNotWait() async {
         let audio = FakeAudioCapture()
         let controller = await makeListeningController(audio)
@@ -1804,14 +1821,16 @@ private final class FakeEngine: TranscriptionEngine, @unchecked Sendable {
 private final class FakeTextInjector: TextInserting {
     private(set) var insertedTexts: [String] = []
     private let result: InjectionResult
+    private let isPrivate: Bool
 
-    init(result: InjectionResult = .inserted) {
+    init(result: InjectionResult = .inserted, isPrivate: Bool = false) {
         self.result = result
+        self.isPrivate = isPrivate
     }
 
-    func insert(_ text: String, restoreClipboard: Bool) -> InjectionResult {
+    func insert(_ text: String, restoreClipboard: Bool) -> InsertionReport {
         insertedTexts.append(text)
-        return result
+        return InsertionReport(result: result, isPrivate: isPrivate)
     }
 }
 
@@ -2016,9 +2035,9 @@ private final class PreparationGate: @unchecked Sendable {
 @MainActor
 private final class SuspendedInsertion: TextInserting {
     var waiter: CheckedContinuation<Void, Never>?
-    func insert(_ text: String, restoreClipboard: Bool) async -> InjectionResult {
+    func insert(_ text: String, restoreClipboard: Bool) async -> InsertionReport {
         await withCheckedContinuation { waiter = $0 }
-        return .inserted
+        return InsertionReport(result: .inserted, isPrivate: false)
     }
     func release() { waiter?.resume(); waiter = nil }
 }

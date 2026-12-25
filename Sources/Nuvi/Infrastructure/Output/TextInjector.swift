@@ -9,6 +9,13 @@ public enum InjectionResult: Sendable {
     case manualFallback(InsertionFailure) // the user has to act
 }
 
+/// What happened with the text, and whether it may be kept anywhere else.
+public struct InsertionReport: Sendable {
+    public let result: InjectionResult
+    /// The text was meant for a password field.
+    public let isPrivate: Bool
+}
+
 /// Places transcribed text into whatever app has focus.
 ///
 /// Order of attempts:
@@ -275,28 +282,38 @@ public enum TextInjector {
     }
 
     @MainActor
-    public static func insert(_ text: String, restoreClipboard: Bool) async -> InjectionResult {
+    public static func insert(_ text: String, restoreClipboard: Bool) async -> InsertionReport {
+        // Read before typing. It covers the fields that Accessibility cannot tell apart.
+        let isSecureInput = IsSecureEventInputEnabled()
+        func report(_ result: InjectionResult, _ security: TargetSecurityClassification) -> InsertionReport {
+            InsertionReport(result: result, isPrivate: isPrivate(security, isSecureInput: isSecureInput))
+        }
         let process = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if !AXIsProcessTrusted() {
             let valid = { !Task.isCancelled && NSWorkspace.shared.frontmostApplication?.processIdentifier == process }
             // Typed blindly: without Accessibility nobody can tell whether it arrived.
             _ = try? await TextInsertionQueue.shared.run { await typeUnicode(text, valid: valid) }
-            return .manualFallback(.accessibilityMissing)
+            return report(.manualFallback(.accessibilityMissing), .unknown)
         }
         guard let (original, initialSecurity) = await recognizedFocus(in: process) else {
-            return (try? await TextInsertionQueue.shared.run { copyUnrecognized(text) })
-                ?? .manualFallback(.targetChanged)
+            return report((try? await TextInsertionQueue.shared.run { copyUnrecognized(text) })
+                ?? .manualFallback(.targetChanged), .unknown)
         }
         let valid = {
             !Task.isCancelled && NSWorkspace.shared.frontmostApplication?.processIdentifier == process
                 && focusedElement().map { CFEqual($0, original) && securityOfFocusedTarget($0) == initialSecurity } == true
         }
-        return (try? await TextInsertionQueue.shared.run {
+        return report((try? await TextInsertionQueue.shared.run {
             guard valid() else { return .manualFallback(.targetChanged) }
             return await insertUnserialized(
                 text, restoreClipboard: restoreClipboard, wasSecure: initialSecurity == .secure, valid: valid
             )
-        }) ?? .manualFallback(.targetChanged)
+        }) ?? .manualFallback(.targetChanged), initialSecurity)
+    }
+
+    /// macOS turns on secure input while a password field has the keyboard.
+    static func isPrivate(_ security: TargetSecurityClassification, isSecureInput: Bool) -> Bool {
+        security == .secure || (security == .unknown && isSecureInput)
     }
 
     @MainActor
@@ -1262,7 +1279,7 @@ final class SystemLiveTextInjector: LiveTextInserting {
 
     func finish(_ text: String, restoreClipboard: Bool) async -> InjectionResult {
         guard let active = session else {
-            return await TextInjector.insert(text, restoreClipboard: restoreClipboard)
+            return await TextInjector.insert(text, restoreClipboard: restoreClipboard).result
         }
         defer { if session === active { session = nil } }
         return (try? await TextInsertionQueue.shared.run { [self] in

@@ -130,6 +130,26 @@ public final class HistoryStore: ObservableObject {
         do {
             let data = try Data(contentsOf: persistenceURL)
             entries = Array(try JSONDecoder().decode([HistoryEntry].self, from: data).prefix(maxEntries))
+            retireLegacyCopy()
+        } catch {
+            report(error.localizedDescription)
+        }
+    }
+
+    /// The old file would keep what the user deletes from now on. Entries that are only there
+    /// were deleted or are past the limit, but nobody was asked about them: they go to the Trash.
+    private func retireLegacyCopy() {
+        guard let legacyPersistenceURL,
+              fileManager.value.fileExists(atPath: legacyPersistenceURL.path) else { return }
+        do {
+            let known = Set(entries.map(\.id))
+            let old = try? JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: legacyPersistenceURL))
+            if let old, old.allSatisfy({ known.contains($0.id) }) {
+                try fileManager.value.removeItem(at: legacyPersistenceURL)
+            } else {
+                try fileManager.value.trashItem(at: legacyPersistenceURL, resultingItemURL: nil)
+            }
+            NuviLog.write("Nuvi/history: retired the copy of an older version")
         } catch {
             report(error.localizedDescription)
         }
@@ -142,7 +162,7 @@ public final class HistoryStore: ObservableObject {
 
     private func report(_ message: String?) {
         lastPersistenceError = message
-        if let message { NSLog("Nuvi: History persistence failed: %@", message) }
+        if let message { NuviLog.write("Nuvi/history: persistence failed: \(message)") }
     }
 
     private func save() {

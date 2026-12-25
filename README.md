@@ -131,7 +131,8 @@ comparative speed or accuracy benchmark.
 - **History is enabled by default.** Recent Transcriptions lets you recover, copy
   or insert results. History controls let you opt out of storing new dictation.
   The standard bundle stores its local history at
-  `~/Library/Application Support/com.nuvi.app/history.json`.
+  `~/Library/Application Support/com.nuvi.app/history.json`. Text dictated into a
+  password field is never stored.
 - **Translation is optional and Beta.** Output can remain in the original
   language or target English (US), English (UK), Portuguese (Brazil), Spanish,
   French, German or Italian. Supported pairs and downloaded language assets

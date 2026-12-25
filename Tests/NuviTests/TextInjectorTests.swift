@@ -3,6 +3,14 @@ import XCTest
 @testable import Nuvi
 
 final class TextInjectorTests: XCTestCase {
+    /// Some apps keep secure input on all the time, so a field known to be normal is not private.
+    func testOnlyPasswordFieldsArePrivate() {
+        XCTAssertTrue(TextInjector.isPrivate(.secure, isSecureInput: false))
+        XCTAssertTrue(TextInjector.isPrivate(.unknown, isSecureInput: true))
+        XCTAssertFalse(TextInjector.isPrivate(.unknown, isSecureInput: false))
+        XCTAssertFalse(TextInjector.isPrivate(.nonSecure, isSecureInput: true))
+    }
+
     func testUntrustedPreflightNeverSelectsClipboardFallback() {
         XCTAssertEqual(
             TextInjector.preflightPolicy(isAccessibilityTrusted: false),

@@ -306,5 +306,5 @@ private final class TestEngine: TranscriptionEngine, @unchecked Sendable {
 }
 
 private final class TestTextInjector: TextInserting {
-    func insert(_ text: String, restoreClipboard: Bool) -> InjectionResult { .inserted }
+    func insert(_ text: String, restoreClipboard: Bool) -> InsertionReport { InsertionReport(result: .inserted, isPrivate: false) }
 }

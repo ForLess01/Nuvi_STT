@@ -11,7 +11,7 @@ import os
 /// so it can be unit-tested with fakes. It knows nothing about pills or Metal.
 public protocol TextInserting: Sendable {
     @MainActor
-    func insert(_ text: String, restoreClipboard: Bool) async -> InjectionResult
+    func insert(_ text: String, restoreClipboard: Bool) async -> InsertionReport
 }
 
 @MainActor
@@ -30,7 +30,7 @@ public struct SystemTextInjector: TextInserting {
     public init() {}
 
     @MainActor
-    public func insert(_ text: String, restoreClipboard: Bool) async -> InjectionResult {
+    public func insert(_ text: String, restoreClipboard: Bool) async -> InsertionReport {
         await TextInjector.insert(text, restoreClipboard: restoreClipboard)
     }
 }
@@ -853,17 +853,20 @@ public final class DictationController: ObservableObject {
         let transformed = mode.transform(trimmed, vocabulary: vocabulary)
         let output = try await textTranslator.translate(transformed, to: translationTarget())
         guard ownsSession(id), !Task.isCancelled else { throw CancellationError() }
-        history.add(output)
 
         NuviLog.write("Nuvi/session: delivering text, characters=\(output.count)")
         let restoreClipboard = SettingsStore.shared.restoreClipboard
         let result: InjectionResult
         if liveInsertionStarted {
+            history.add(output) // Live never starts in a password field.
             result = await liveTextInjector.finish(output, restoreClipboard: restoreClipboard)
             guard ownsSession(id), !Task.isCancelled else { throw CancellationError() }
             liveInsertionStarted = false
         } else {
-            result = await textInjector.insert(output, restoreClipboard: restoreClipboard)
+            let report = await textInjector.insert(output, restoreClipboard: restoreClipboard)
+            result = report.result
+            // Also when the insertion failed: the history is where the text can be found again.
+            if !report.isPrivate { history.add(output) }
         }
         guard ownsSession(id), !Task.isCancelled else { throw CancellationError() }
         switch result {
