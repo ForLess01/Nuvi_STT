@@ -2,6 +2,7 @@ import XCTest
 import AVFoundation
 import AudioToolbox
 import CoreAudio
+import os
 @testable import Nuvi
 
 final class AudioCaptureBackendTests: XCTestCase {
@@ -1119,11 +1120,13 @@ final class AudioCaptureBackendTests: XCTestCase {
             operations: operations, devices: TestAudioDeviceProvider(outputDevice: 202)
         ).makeBackend(configuration: AudioCaptureConfiguration(duckOtherAudio: true), inputDevice: 101)
         let (_, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        let interruptions = OSAllocatedUnfairLock(initialState: 0)
         let session = AudioCaptureSession(
             lifecycle: backend!.lifecycle,
             format: backend!.captureFormat,
             continuation: continuation,
             levelHandler: nil,
+            interruptionHandler: { interruptions.withLock { $0 += 1 } },
             usesBluetoothInput: false
         )
         defer { session.cleanup() }
@@ -1137,6 +1140,17 @@ final class AudioCaptureBackendTests: XCTestCase {
         operations.fireFirstPropertyListener()
         operations.drainRouteQueue()
         XCTAssertTrue(session.cleanupRequested)
+        XCTAssertEqual(interruptions.withLock { $0 }, 1, "Losing the device is not a normal stop")
+
+        let quick = BlockingStopLifecycle()
+        quick.allowStop.signal()
+        let stopped = AudioCaptureSession(
+            lifecycle: quick, format: nil, continuation: continuation,
+            levelHandler: nil, interruptionHandler: { interruptions.withLock { $0 += 1 } }, usesBluetoothInput: false
+        )
+        stopped.cleanup()
+        stopped.interrupt()
+        XCTAssertEqual(interruptions.withLock { $0 }, 1, "The user stopped first")
     }
 
     func testSilenceRenderCallbackClearsEveryProvidedBufferAndSetsSilenceFlag() throws {

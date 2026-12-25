@@ -60,6 +60,12 @@ public extension NuviError {
         ))
     }
 
+    static var captureInterrupted: NuviError {
+        NuviError("NUVI-A08", trLocalized(
+            "The audio input was lost: check the end", "Se perdió la entrada de audio: revisa el final"
+        ))
+    }
+
     // MARK: Transcription (T)
     static func unsupportedLocale(_ id: String) -> NuviError {
         NuviError("NUVI-T01", trLocalized("Language not supported: \(id)", "Idioma no compatible: \(id)"))

@@ -299,6 +299,8 @@ public final class DictationController: ObservableObject {
     private var hasSpokenInCurrentSession = false
     private var hasHeardSound = false
     private var lastSoundAt: Date?
+    private var voiceThreshold = VoiceThreshold()
+    private var captureWasInterrupted = false
     private var silenceStopTask: Task<Void, Never>?
 
     public convenience init(audio: AudioCapturing,
@@ -489,6 +491,8 @@ public final class DictationController: ObservableObject {
         hasSpokenInCurrentSession = false
         hasHeardSound = false
         lastSoundAt = nil
+        voiceThreshold = VoiceThreshold()
+        captureWasInterrupted = false
         NuviLog.write("Nuvi/session: start requested")
         stopRequested = false
         transcript = ""
@@ -562,17 +566,17 @@ public final class DictationController: ObservableObject {
             while let self, self.ownsSession(id), self.isStillHearing(since: requested) {
                 try? await Task.sleep(for: .milliseconds(20))
             }
+            NuviLog.write("Nuvi/session: kept listening \(Int(Date().timeIntervalSince(requested) * 1000)) ms")
             self?.endCapture(ownedBy: id)
         }
     }
 
     /// People stop while they say the last word, and the audio arrives a little later.
     private enum Ending {
-        static let quiet: TimeInterval = 0.2
-        static let longest: TimeInterval = 0.5
+        static let quiet: TimeInterval = 0.3
+        static let longest: TimeInterval = 0.9
         /// Music never goes quiet, and nobody is finishing a word: this is what the model needs.
         static let longestPlayback: TimeInterval = 0.3
-        static let soundThreshold: Float = 0.07
     }
 
     private func isStillHearing(since requested: Date) -> Bool {
@@ -590,8 +594,21 @@ public final class DictationController: ObservableObject {
     }
 
     private func noteSound(level: Float, ownedBy id: UUID) {
-        guard ownsSession(id), level >= Ending.soundThreshold else { return }
-        lastSoundAt = Date()
+        guard ownsSession(id) else { return }
+        // Once the user stops, the room is known; what follows is mostly silence.
+        if state == .listening { voiceThreshold.add(level) }
+        if level >= voiceThreshold.level { lastSoundAt = Date() }
+    }
+
+    /// The device is gone. What was heard is still on its way to the engine.
+    private func captureInterrupted(ownedBy id: UUID) {
+        guard ownsSession(id), state == .listening else { return }
+        NuviLog.write("Nuvi/session: audio input lost while listening")
+        captureWasInterrupted = true
+        cancelSilenceTimer()
+        listeningLimit = nil
+        state = .transcribing
+        endCapture(ownedBy: id)
     }
 
     /// Discard the session entirely (Esc).
@@ -613,7 +630,8 @@ public final class DictationController: ObservableObject {
         guard ownsSession(id), state == .listening, silenceDetectionEnabled() else { return }
 
         let speechThreshold: Float = 0.10
-        let silenceThreshold: Float = 0.07
+        // A soft voice is not silence. Breathing and keys near the microphone are.
+        let silenceThreshold = max(0.03, voiceThreshold.level)
 
         if level >= speechThreshold {
             hasSpokenInCurrentSession = true
@@ -623,10 +641,10 @@ public final class DictationController: ObservableObject {
 
         if hasSpokenInCurrentSession {
             if level > silenceThreshold {
-                // Intermediate sound (whisper, soft syllable) - cancel pending countdown
+                // A whisper or a soft syllable cancels the pending countdown
                 cancelSilenceTimer()
             } else if silenceStopTask == nil {
-                // Sustained silence (< 0.07) - start countdown to auto-stop
+                // Sustained silence starts the countdown to auto-stop
                 let duration = max(0.5, silenceDurationThreshold())
                 let nanos = UInt64(duration * 1_000_000_000)
                 silenceStopTask = Task { @MainActor [weak self] in
@@ -713,6 +731,9 @@ public final class DictationController: ObservableObject {
                         if spectrum.level > 0 { self.hasHeardSound = true }
                         self.processSilenceDetection(level: spectrum.level, ownedBy: id)
                     }
+                },
+                onInterruption: { [weak self] in
+                    Task { @MainActor in self?.captureInterrupted(ownedBy: id) }
                 }
             )
             guard ownsSession(id), !Task.isCancelled else { return }
@@ -864,6 +885,8 @@ public final class DictationController: ObservableObject {
             complete(as: .copied, ownedBy: id)
         case .some(.manualFallback(let failure)):
             fail(.insertion(failure), ownedBy: id)
+        case .some(.inserted) where captureWasInterrupted, .none where captureWasInterrupted:
+            notice(.captureInterrupted, ownedBy: id)
         case .some(.inserted):
             complete(as: .inserted, ownedBy: id)
         case .none:

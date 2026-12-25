@@ -720,7 +720,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
         // a strong router-protected snapshot while holding the lifecycle lock,
         // then release that lock before any potentially waiting cleanup call.
         let session = withControlLock { callbackOwner?.currentSessionSnapshot() }
-        session?.cleanup()
+        session?.interrupt()
     }
 
     var isStopped: Bool {
@@ -1134,7 +1134,7 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
                                 return false
                             } catch {
                                 self.routeInvalidated = true
-                                NSLog("Nuvi/audio: incompatible capture route: %@", String(describing: error))
+                                NuviLog.write("Nuvi/audio: incompatible capture route: \(String(describing: error))")
                                 return true
                             }
                         }
@@ -1145,7 +1145,7 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
                 )
             } catch where kind == .hal {
                 // Plain capture works without the warning; it only loses the clean ending.
-                NSLog("Nuvi/audio: device changes will not be noticed: %@", String(describing: error))
+                NuviLog.write("Nuvi/audio: device changes will not be noticed: \(String(describing: error))")
             }
         }
     }

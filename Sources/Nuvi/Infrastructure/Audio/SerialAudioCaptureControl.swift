@@ -19,7 +19,8 @@ internal final class SerialAudioCaptureControl: @unchecked Sendable {
         id: UUID,
         configuration: AudioCaptureConfiguration,
         onLevel: @escaping @Sendable (Float) -> Void,
-        onSpectrum: @escaping @Sendable (AudioSpectrum) -> Void
+        onSpectrum: @escaping @Sendable (AudioSpectrum) -> Void,
+        onInterruption: @escaping @Sendable () -> Void = {}
     ) async throws -> AsyncStream<AVAudioPCMBuffer> {
         try Task.checkCancellation()
         let cancellation = QueuedStartCancellation()
@@ -42,6 +43,7 @@ internal final class SerialAudioCaptureControl: @unchecked Sendable {
                     activeID = id
                     capture.onLevel = onLevel
                     capture.onSpectrum = onSpectrum
+                    capture.onInterruption = onInterruption
                     do {
                         continuation.resume(returning: try capture.start(configuration: configuration))
                     } catch {
@@ -49,6 +51,7 @@ internal final class SerialAudioCaptureControl: @unchecked Sendable {
                         activeID = nil
                         capture.onLevel = nil
                         capture.onSpectrum = nil
+                        capture.onInterruption = nil
                         continuation.resume(throwing: error)
                     }
                 }
@@ -69,6 +72,7 @@ internal final class SerialAudioCaptureControl: @unchecked Sendable {
             activeID = nil
             capture.onLevel = nil
             capture.onSpectrum = nil
+            capture.onInterruption = nil
         }
     }
 

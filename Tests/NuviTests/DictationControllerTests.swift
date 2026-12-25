@@ -219,6 +219,69 @@ final class DictationControllerTests: XCTestCase {
         controller.cancel()
     }
 
+    /// The end of a word fades below any level that fits every voice and room.
+    func testStoppingWhileTheVoiceFadesWaitsForTheLastWord() async {
+        let audio = FakeAudioCapture()
+        let controller = await makeListeningController(audio)
+        for level in Array(repeating: Float(0.004), count: 40) + [0.4] { audio.onLevel?(level) }
+        await waitUntil { controller.level == 0.4 }
+        for _ in 0..<25 { audio.onLevel?(0.03); try? await Task.sleep(for: .milliseconds(10)) }
+        controller.stop()
+        for _ in 0..<15 { audio.onLevel?(0.03); try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(audio.controlEvents.contains("stop"), "Still hearing the end of the word")
+        await waitUntil { audio.controlEvents.contains("stop") }
+        XCTAssertTrue(audio.controlEvents.contains("stop"))
+        controller.cancel()
+    }
+
+    func testStoppingInARoomWithSteadyNoiseDoesNotWait() async {
+        let audio = FakeAudioCapture()
+        let controller = await makeListeningController(audio)
+        for _ in 0..<60 { audio.onLevel?(0.02) }
+        await waitUntil { controller.level == 0.02 }
+        controller.stop()
+        let requested = Date()
+        await waitUntil { audio.controlEvents.contains("stop") }
+        XCTAssertLessThan(Date().timeIntervalSince(requested), 0.25)
+        controller.cancel()
+    }
+
+    func testAutoStopDoesNotTakeASoftVoiceForSilence() async {
+        let audio = FakeAudioCapture()
+        let controller = DictationController(audio: audio, engine: FakeEngine(), history: HistoryStore(),
+                                             vocabulary: VocabularyStore(), modes: ModesStore(),
+                                             textInjector: FakeTextInjector(), silenceDetectionEnabled: { true },
+                                             silenceDurationThreshold: { 0.5 }, listeningTimer: { .off })
+        controller.start()
+        await waitUntil { controller.state == .listening }
+        for level in Array(repeating: Float(0.004), count: 40) + [0.4] { audio.onLevel?(level) }
+        for _ in 0..<70 { audio.onLevel?(0.05); try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(controller.state, .listening)
+        controller.cancel()
+    }
+
+    /// A microphone that is unplugged ends the audio: the text is kept, and the user must know.
+    func testLosingTheInputDeliversTheTextAndSaysSo() async {
+        for (events, inserted) in [([TranscriptionEvent.final("what was heard")], ["what was heard"]), ([.final("")], [])] {
+            let audio = FakeAudioCapture()
+            let engine = FakeEngine()
+            let injector = FakeTextInjector()
+            let controller = DictationController(audio: audio, engine: engine, history: HistoryStore(),
+                                                 vocabulary: VocabularyStore(), modes: ModesStore(),
+                                                 textInjector: injector, listeningTimer: { .off })
+            controller.start()
+            await waitUntil { controller.state == .listening }
+            audio.onInterruption?()
+            await waitUntil { controller.state == .transcribing }
+            XCTAssertEqual(controller.state, .transcribing, "It is not listening any more")
+            events.forEach(engine.emit)
+            engine.finish()
+            await waitUntil { controller.state == .notice(NuviError.captureInterrupted.display) }
+            XCTAssertEqual(controller.state, .notice(NuviError.captureInterrupted.display))
+            XCTAssertEqual(injector.insertedTexts, inserted)
+        }
+    }
+
     func testStoppingInSilenceDoesNotWait() async {
         let audio = FakeAudioCapture()
         let controller = await makeListeningController(audio)
@@ -1581,6 +1644,7 @@ private final class FakeAudioCapture: AudioCapturing, @unchecked Sendable {
     private let lock = NSLock()
     var onLevel: (@Sendable (Float) -> Void)?
     var onSpectrum: (@Sendable (AudioSpectrum) -> Void)?
+    var onInterruption: (@Sendable () -> Void)?
     var permission = true
     private var _startError: Error? = nil
     var startError: Error? {

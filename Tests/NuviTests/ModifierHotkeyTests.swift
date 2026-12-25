@@ -92,6 +92,30 @@ final class ModifierHotkeyTests: XCTestCase {
         XCTAssertFalse(hotkey.isActive)
     }
 
+    /// macOS reports mouse buttons and media keys with the same event type.
+    func testOnlyMediaKeysEndPushToTalkNotMouseClicks() async throws {
+        for (subtype, ends) in [(Int16(7), false), (8, true)] {
+            var pressed = false, released = false
+            var handlers: [(NSEvent.EventTypeMask, (NSEvent) -> Void)] = []
+            let hotkey = ModifierHotkey(
+                mask: .function, activationDelay: 0.01, currentModifierFlags: { [.function] },
+                installGlobal: { mask, handler in handlers.append((mask, handler)); return 1 },
+                installLocal: { _, _ in 1 }, removeMonitor: { _ in },
+                onPress: { pressed = true }, onRelease: { released = true }
+            )
+            hotkey.register()
+            hotkey.handleFlagsChanged(.function)
+            await waitUntil(timeout: 1) { pressed }
+            let event = try XCTUnwrap(NSEvent.otherEvent(
+                with: .systemDefined, location: .zero, modifierFlags: .function, timestamp: 0,
+                windowNumber: 0, context: nil, subtype: subtype, data1: 0, data2: 0
+            ))
+            handlers.filter { $0.0 == .systemDefined }.forEach { $0.1(event) }
+            XCTAssertEqual(released, ends, "subtype \(subtype)")
+            hotkey.unregister()
+        }
+    }
+
     func testKeyDownCancelsPendingActivation() async {
         var pressed = false
         var released = false

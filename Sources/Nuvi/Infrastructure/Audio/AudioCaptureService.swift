@@ -27,6 +27,8 @@ public enum AudioCaptureError: Error, Sendable, Equatable {
 public protocol AudioCapturing: AnyObject, Sendable {
     var onLevel: (@Sendable (Float) -> Void)? { get set }
     var onSpectrum: (@Sendable (AudioSpectrum) -> Void)? { get set }
+    /// The device was lost while capturing. The stream still delivers what was heard, then ends.
+    var onInterruption: (@Sendable () -> Void)? { get set }
     func requestPermission(for input: AudioInputSelection) async -> Bool
     func start(configuration: AudioCaptureConfiguration) throws -> AsyncStream<AVAudioPCMBuffer>
     func stop()
@@ -40,6 +42,11 @@ public extension AudioCapturing {
     }
 
     var onSpectrum: (@Sendable (AudioSpectrum) -> Void)? {
+        get { nil }
+        set {}
+    }
+
+    var onInterruption: (@Sendable () -> Void)? {
         get { nil }
         set {}
     }
@@ -155,6 +162,7 @@ internal final class AudioCaptureSession: @unchecked Sendable {
     var continuation: AsyncStream<AVAudioPCMBuffer>.Continuation
     let levelHandler: (@Sendable (Float) -> Void)?
     let spectrumHandler: (@Sendable (AudioSpectrum) -> Void)?
+    private let interruptionHandler: (@Sendable () -> Void)?
     let levelEmissionIntervalNanos: UInt64
     let ring: AudioChunkRing
     private let spectrumAnalyzer: AudioSpectrumAnalyzer
@@ -186,6 +194,7 @@ internal final class AudioCaptureSession: @unchecked Sendable {
          continuation: AsyncStream<AVAudioPCMBuffer>.Continuation,
          levelHandler: (@Sendable (Float) -> Void)?,
          spectrumHandler: (@Sendable (AudioSpectrum) -> Void)? = nil,
+         interruptionHandler: (@Sendable () -> Void)? = nil,
          usesBluetoothInput: Bool,
          ring: AudioChunkRing? = nil,
          levelEmissionIntervalNanos: UInt64 = 16_000_000,
@@ -199,6 +208,7 @@ internal final class AudioCaptureSession: @unchecked Sendable {
         self.continuation = continuation
         self.levelHandler = levelHandler
         self.spectrumHandler = spectrumHandler
+        self.interruptionHandler = interruptionHandler
         self.levelEmissionIntervalNanos = levelEmissionIntervalNanos
         self.publisherSleep = publisherSleep
         self.captureGain = usesBluetoothInput ? .bluetoothSpeechBoost : .disabled
@@ -256,6 +266,12 @@ internal final class AudioCaptureSession: @unchecked Sendable {
     /// cancellation cannot double-dispose a unit.
     func cleanup() {
         cleanup(waitForPublisher: true)
+    }
+
+    /// The device cannot go on. Announced before the stream ends, so nobody takes it for a normal stop.
+    func interrupt(waitForPublisher: Bool = true) {
+        if !cleanupRequested { interruptionHandler?() }
+        cleanup(waitForPublisher: waitForPublisher)
     }
 
     private func cleanup(waitForPublisher: Bool) {
@@ -419,7 +435,7 @@ internal final class AudioCaptureSession: @unchecked Sendable {
         var smallestFrameCount = Int.max
         while true {
             if fatalRenderRequested.load(ordering: .acquiring) {
-                cleanup(waitForPublisher: false)
+                interrupt(waitForPublisher: false)
                 return
             }
             var processedAny = false
@@ -437,7 +453,7 @@ internal final class AudioCaptureSession: @unchecked Sendable {
             }
 
             if fatalRenderRequested.load(ordering: .acquiring) {
-                cleanup(waitForPublisher: false)
+                interrupt(waitForPublisher: false)
                 return
             }
 
@@ -591,6 +607,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
 
     public var onLevel: (@Sendable (Float) -> Void)?
     public var onSpectrum: (@Sendable (AudioSpectrum) -> Void)?
+    public var onInterruption: (@Sendable () -> Void)?
 
     public init() {
         backendFactory = NativeAudioCaptureBackendFactory()
@@ -699,6 +716,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
                 continuation: continuation,
                 levelHandler: onLevel,
                 spectrumHandler: onSpectrum,
+                interruptionHandler: onInterruption,
                 usesBluetoothInput: backend.usesBluetoothInput,
                 ring: ring
             )

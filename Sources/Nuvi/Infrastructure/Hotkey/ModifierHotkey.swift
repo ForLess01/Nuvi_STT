@@ -18,6 +18,9 @@ public final class ModifierHotkey {
     private let currentModifierFlags: () -> NSEvent.ModifierFlags
     private let watchdogInterval: TimeInterval
 
+    /// NX_SUBTYPE_AUX_CONTROL_BUTTONS: volume, brightness, playback.
+    private static let mediaKeySubtype: Int16 = 8
+
     private var monitors: [Any] = []
     private var pending: DispatchWorkItem?
     private var isDown = false
@@ -77,13 +80,11 @@ public final class ModifierHotkey {
         unregister()
         guard !mask.isEmpty else { return false }
         add(.flagsChanged) { [weak self] in self?.handleFlags($0) }
-        add(.keyDown) { [weak self] _ in
-            self?.cancelPending()
-            if self?.isDown == true { self?.handleRelease() }
-        }
-        add(.systemDefined) { [weak self] _ in
-            self?.cancelPending()
-            if self?.isDown == true { self?.handleRelease() }
+        add(.keyDown) { [weak self] _ in self?.handleKeyDownOrSystemDefined() }
+        add(.systemDefined) { [weak self] event in
+            // Mouse clicks arrive here too, and they must not cut a dictation short.
+            guard event.subtype.rawValue == Self.mediaKeySubtype else { return }
+            self?.handleKeyDownOrSystemDefined()
         }
         guard monitors.count == 6 else {
             unregister()
@@ -112,6 +113,7 @@ public final class ModifierHotkey {
     internal func handleKeyDownOrSystemDefined() {
         cancelPending()
         if isDown {
+            NuviLog.write("Nuvi/hotkey: push to talk ended by another key")
             handleRelease()
         }
     }
