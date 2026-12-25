@@ -308,12 +308,12 @@ final class AppUpdateServiceTests: XCTestCase {
         }
     }
 
-    func testVerifierEnforcesSameSignerEntitlementsArchAndVersionMonotonicity() throws {
+    func testVerifierEnforcesSameTeamEntitlementsArchAndVersionMonotonicity() throws {
         let current = AppBundleInspection(
             bundleIdentifier: "com.nuvi.app",
             shortVersion: "2.2.3",
             teamIdentifier: "A2B56D7U5G",
-            leafCertificateSHA1: "45CA1491D25AD6EC62C137B05AB1FFE63800DCFF",
+            isIssuedByApple: true,
             isAdHoc: false,
             hasHardenedRuntime: true,
             strictSignatureValid: true,
@@ -324,7 +324,7 @@ final class AppUpdateServiceTests: XCTestCase {
             bundleIdentifier: "com.nuvi.app",
             shortVersion: "2.3.0",
             teamIdentifier: "A2B56D7U5G",
-            leafCertificateSHA1: "45CA1491D25AD6EC62C137B05AB1FFE63800DCFF",
+            isIssuedByApple: true,
             isAdHoc: false,
             hasHardenedRuntime: true,
             strictSignatureValid: true,
@@ -340,15 +340,15 @@ final class AppUpdateServiceTests: XCTestCase {
         ))
 
         let rejectedCandidates: [(String, AppBundleInspection)] = [
-            ("invalid signature", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: false, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("ad-hoc signature", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: true, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("no hardened runtime", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: false, hasHardenedRuntime: false, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("wrong team", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "EVILTEAM99", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("wrong cert", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: "DEADBEEF", isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("extra entitlement", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: ["com.apple.security.device.audio-input": true, "com.apple.security.cs.disable-library-validation": true], hasArm64Executable: true)),
-            ("non-arm64", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: false)),
-            ("downgrade", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.2.2", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("wrong bundle id", AppBundleInspection(bundleIdentifier: "com.evil.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", leafCertificateSHA1: current.leafCertificateSHA1, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true))
+            ("invalid signature", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: false, entitlements: current.entitlements, hasArm64Executable: true)),
+            ("ad-hoc signature", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: true, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
+            ("no hardened runtime", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: false, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
+            ("wrong team", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "EVILTEAM99", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
+            ("not issued by Apple", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: false, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
+            ("extra entitlement", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: ["com.apple.security.device.audio-input": true, "com.apple.security.cs.disable-library-validation": true], hasArm64Executable: true)),
+            ("non-arm64", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: false)),
+            ("downgrade", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.2.2", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
+            ("wrong bundle id", AppBundleInspection(bundleIdentifier: "com.evil.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true))
         ]
         for (label, candidate) in rejectedCandidates {
             XCTAssertThrowsError(
@@ -396,6 +396,13 @@ final class AppUpdateServiceTests: XCTestCase {
         try Data("old".utf8).write(to: installedApp.appendingPathComponent("marker"))
         defer { try? FileManager.default.removeItem(at: root) }
 
+        for (age, name) in ["rollback.new111", "rollback.selfupdate.AB12", "rollback.old111", "saved-by-hand"].enumerated() {
+            let app = backupRoot.appendingPathComponent("\(name)/Nuvi.app", isDirectory: true)
+            try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000 - Double(age))],
+                                                  ofItemAtPath: app.deletingLastPathComponent().path)
+        }
+
         let sha = String(repeating: "b", count: 64)
         let release = AppRelease(
             tag: "v2.3.0",
@@ -436,7 +443,7 @@ final class AppUpdateServiceTests: XCTestCase {
                     bundleIdentifier: "com.nuvi.app",
                     shortVersion: isCurrent ? "2.2.3" : "2.3.0",
                     teamIdentifier: "A2B56D7U5G",
-                    leafCertificateSHA1: "45CA1491D25AD6EC62C137B05AB1FFE63800DCFF",
+                    isIssuedByApple: true,
                     isAdHoc: false,
                     hasHardenedRuntime: true,
                     strictSignatureValid: true,
@@ -465,6 +472,11 @@ final class AppUpdateServiceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: args.staged.appendingPathComponent("marker")), Data("new".utf8))
         XCTAssertTrue(recorder.states.contains(.verifying))
         XCTAssertEqual(recorder.states.last, .installing)
+        XCTAssertEqual(
+            Set(try FileManager.default.contentsOfDirectory(atPath: backupRoot.path)),
+            [args.rollback.deletingLastPathComponent().lastPathComponent, "rollback.new111", "rollback.selfupdate.AB12", "saved-by-hand"],
+            "The last three copies stay, and folders Nuvi did not make"
+        )
     }
 
     func testInstallerCleansStagingAndDoesNotTerminateOnVerificationOrHelperFailure() async throws {
@@ -511,7 +523,7 @@ final class AppUpdateServiceTests: XCTestCase {
                     bundleIdentifier: "com.nuvi.app",
                     shortVersion: isCurrent ? "2.2.3" : "2.3.0",
                     teamIdentifier: "A2B56D7U5G",
-                    leafCertificateSHA1: "45CA1491D25AD6EC62C137B05AB1FFE63800DCFF",
+                    isIssuedByApple: true,
                     isAdHoc: false,
                     hasHardenedRuntime: true,
                     strictSignatureValid: true,

@@ -51,14 +51,16 @@ Quit Nuvi normally, then run:
 
 | Step | Protection |
 | --- | --- |
-| Candidate verification | Strict signature, exact certificate fingerprint, signed bundle identifier, team, hardened runtime, audio-input-only entitlements, version/build, arm64 and resources. |
-| Existing installation | Requires the same signer; refuses replacement while Nuvi is running. No force-quit. |
+| Candidate verification | Strict signature, certificate issued by Apple for the team, signed bundle identifier, hardened runtime, audio-input-only entitlements, version/build, arm64 and resources. |
+| Existing installation | Requires the same Apple team, so a renewed certificate still installs; refuses replacement while Nuvi is running. No force-quit. |
 | Fresh rollback | `ditto` preserves metadata; a fresh backup is verified against the original before any rename. |
 | Staging and replacement | Candidate stages on the destination volume. The original is renamed aside, not deleted first. |
 | Post-installation | Compares payload, ownership/modes, symlink targets, ACLs and extended attributes; failures restore the original when filesystem operations permit. |
 
 Backups remain under `~/Library/Application Support/Nuvi/Install Backups/rollback.*/Nuvi.app`.
-Keep them until manual acceptance. The installer reports the exact rollback path.
+After a successful installation the three latest stay, and older ones are removed.
+Only `rollback.*` folders that hold nothing but one app count; anything else stays.
+The installer reports the exact rollback path.
 If recovery itself fails, it reports the retained original and backup locations;
 do not delete these directories. A power loss or uncatchable kill can interrupt
 renames: preserve the reported/remaining `.Nuvi-install.*` directory and restore
@@ -67,7 +69,7 @@ its `previous-Nuvi.app` or the verified rollback before retrying. A stale
 
 `install-verified-app.sh` accepts `--destination /path/Nuvi.app` and
 `--backup-root /path` for isolated local installations. The destination parent
-must already exist. `verify-app.sh APP` accepts `--identity SHA1`,
+must already exist. `verify-app.sh APP` accepts `--identity SHA1`, `--team TEAMID`,
 `--version X.Y.Z`, `--build N`, and `--compare OTHER_APP` for explicit checks.
 The installer does not launch the app, change trust/quarantine/privacy settings,
 or notarize it. A valid development signature is not Gatekeeper approval.
@@ -131,7 +133,7 @@ regression tests. Do not infer audible restoration from frame delivery alone.
 | --- | --- |
 | LIVE audio | Intake continues while Whisper computes a partial. Audio and refresh queues remain bounded; one Whisper dictation keeps up to an hour and is delivered when it ends; capture reports ring, stream, oversized-slice and allocation losses. |
 | Text insertion | AX stays on MainActor, but waits suspend. A shared FIFO orders output and cancellation rollback; focused target and clipboard ownership are rechecked. Trusted, non-secure custom canvas/terminal containers (`AXWindow`, `AXGroup`, `AXScrollArea`, `AXUnknown`, etc.) fall back to clipboard paste with restore, while system shells (Finder, Dock, System Settings) and non-text AX controls stay clipboard-only. When no field is recognized, Nuvi asks the app for its accessibility tree once (`AXManualAccessibility`, for Electron) and otherwise copies the text as concealed and shows `NUVI-O01`. Pasted and typed text is not read back: the log calls it unconfirmed. Without AX trust, direct typing can check the application PID, not distinguish fields within that application. |
-| In-app updates | The updates card offers **Update & Restart** only when the latest stable release exposes a `Nuvi.zip` asset whose GitHub `digest` (SHA-256), size (≤ 100 MB) and `github.com/ForLess01/Nuvi_STT/releases/download/<tag>/Nuvi.zip` URL validate. Downloads follow redirects only to GitHub HTTPS hosts and are discarded on any size/SHA-256 mismatch. The extracted bundle must pass strict `Security.framework` validation with the **same Team ID and leaf certificate** as the running app, hardened runtime, exactly the `audio-input` entitlement, arm64, and the expected newer version. A verified rollback copy goes to `~/Library/Application Support/Nuvi/Install Backups/rollback.selfupdate.*`, the candidate is staged beside the installed app, and a detached `/bin/sh` helper (paths passed as argv, never interpolated) waits for Nuvi to exit, swaps the bundle and relaunches. Any failure before the swap leaves the installed app untouched; read-only destinations (for example Homebrew-managed or non-writable folders) fall back to the release page or `brew upgrade --cask nuvi`. |
+| In-app updates | The updates card offers **Update & Restart** only when the latest stable release exposes a `Nuvi.zip` asset whose GitHub `digest` (SHA-256), size (≤ 100 MB) and `github.com/ForLess01/Nuvi_STT/releases/download/<tag>/Nuvi.zip` URL validate. Downloads follow redirects only to GitHub HTTPS hosts and are discarded on any size/SHA-256 mismatch. The extracted bundle must pass strict `Security.framework` validation with a certificate that Apple issued for the **same Team ID** as the running app (a renewed certificate is accepted), hardened runtime, exactly the `audio-input` entitlement, arm64, and the expected newer version. A verified rollback copy goes to `~/Library/Application Support/Nuvi/Install Backups/rollback.selfupdate.*`, the candidate is staged beside the installed app, and a detached `/bin/sh` helper (paths passed as argv, never interpolated) waits for Nuvi to exit, swaps the bundle and relaunches. Any failure before the swap leaves the installed app untouched; read-only destinations (for example Homebrew-managed or non-writable folders) fall back to the release page or `brew upgrade --cask nuvi`. |
 | Startup pre-warm | On launch and model switches, locally complete Parakeet/Whisper models (including cached Whisper tokenizers) warm in the background and coalesce with an early PTT press; `SpeechAnalyzer`, `Auto` and incomplete models are never pre-warmed automatically so launch never triggers downloads or permission prompts. |
 | History | A private migration/clear marker prevents legacy history from reappearing. Physical deletion failures remain visible in Settings and can be retried with Clear all. Once the current file loads, the file of older versions is removed, or moved to the Trash if it holds entries that are only there. Text for a password field is not stored; when the field cannot be recognized, secure keyboard input decides. |
 | Translation | Known-source installed pairs translate headlessly via `TranslationSession(installedSource:target:)` with a 5-second budget. Uninstalled pairs or unknown sources use a dedicated pill-independent `TranslationHostController` (60-second preparation budget, then 5-second inference) so translation works even when the pill is hidden. |

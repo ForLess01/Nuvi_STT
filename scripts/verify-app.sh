@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Verify a signed Nuvi bundle; optionally require signer, version, build or exact copy.
-# Usage: verify-app.sh APP [--identity SHA1] [--version VERSION] [--build BUILD] [--compare APP]
+# Verify a signed Nuvi bundle; optionally require certificate, team, version, build or exact copy.
+# Usage: verify-app.sh APP [--identity SHA1] [--team TEAM] [--version VERSION] [--build BUILD] [--compare APP]
 set -euo pipefail
 fail() { echo "Verification failed: $*" >&2; exit 1; }
 [ "$#" -ge 1 ] || fail "missing app path"
 APP="$1"; shift
-IDENTITY=""; VERSION=""; BUILD=""; COMPARE=""
+IDENTITY=""; TEAM=""; VERSION=""; BUILD=""; COMPARE=""
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || fail "missing option value"
     case "$1" in
-        --identity) IDENTITY="$2";; --version) VERSION="$2";; --build) BUILD="$2";; --compare) COMPARE="$2";;
+        --identity) IDENTITY="$2";; --team) TEAM="$2";; --version) VERSION="$2";; --build) BUILD="$2";; --compare) COMPARE="$2";;
         *) fail "unknown option: $1";;
     esac
     shift 2
@@ -33,7 +33,11 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 codesign -d --verbose=4 "$APP" 2> "$TMP/signature"
 grep -qx 'Identifier=com.nuvi.app' "$TMP/signature" || fail "signed identifier"
 grep -Eq '^Authority=(Apple Development|Developer ID Application): ' "$TMP/signature" || fail "stable Apple signing identity required"
-grep -Eq '^TeamIdentifier=[A-Z0-9]+$' "$TMP/signature" || fail "missing team identity"
+ACTUAL_TEAM="$(sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p' "$TMP/signature")"
+[ -n "$ACTUAL_TEAM" ] || fail "missing team identity"
+[ -z "$TEAM" ] || [ "$TEAM" = "$ACTUAL_TEAM" ] || fail "team mismatch"
+# Anyone can write a team name; only Apple issues a certificate for it.
+codesign --verify -R="anchor apple generic and certificate leaf[subject.OU] = \"$ACTUAL_TEAM\"" "$APP" || fail "certificate not issued by Apple for team $ACTUAL_TEAM"
 grep -Eq '^CodeDirectory .*flags=.*\(.*runtime.*\)' "$TMP/signature" || fail "hardened runtime missing"
 codesign -d --extract-certificates="$TMP/cert" "$APP"
 SIGNER="$(openssl x509 -inform DER -in "$TMP/cert0" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr '[:lower:]' '[:upper:]')"
@@ -76,4 +80,4 @@ if [ -n "$COMPARE" ]; then
     # Each path owns one digest covering its content and metadata.
     diff -u <(LC_ALL=C sort "$TMP/app.manifest") <(LC_ALL=C sort "$TMP/compare.manifest") || fail "bundle copy differs (payload or metadata)"
 fi
-printf 'Identity=%s\nVersion=%s\nBuild=%s\n' "$SIGNER" "$ACTUAL_VERSION" "$ACTUAL_BUILD"
+printf 'Identity=%s\nTeam=%s\nVersion=%s\nBuild=%s\n' "$SIGNER" "$ACTUAL_TEAM" "$ACTUAL_VERSION" "$ACTUAL_BUILD"

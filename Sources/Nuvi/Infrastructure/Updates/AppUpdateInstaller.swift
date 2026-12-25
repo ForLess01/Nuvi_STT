@@ -101,12 +101,13 @@ enum AppUpdateInstallError: LocalizedError, Equatable {
 }
 
 /// Cryptographic and metadata snapshot of an `.app` bundle used to enforce
-/// fail-closed same-signer verification before replacing the running app.
+/// fail-closed same-team verification before replacing the running app.
 struct AppBundleInspection: Equatable, Sendable {
     let bundleIdentifier: String
     let shortVersion: String
     let teamIdentifier: String?
-    let leafCertificateSHA1: String?
+    /// Its certificate was issued by Apple for `teamIdentifier`. The name alone proves nothing.
+    let isIssuedByApple: Bool
     let isAdHoc: Bool
     let hasHardenedRuntime: Bool
     let strictSignatureValid: Bool
@@ -121,8 +122,8 @@ enum AppUpdateVerifier {
     ]
 
     /// Pure policy gate enforcing that the downloaded candidate is strictly
-    /// signed by the exact same Apple certificate and Team ID as the running
-    /// app, carries hardened runtime and exact audio-input-only entitlements,
+    /// signed with a certificate that Apple issued for the Team ID of the running
+    /// app (the certificate itself is renewed every year), carries hardened runtime and exact audio-input-only entitlements,
     /// targets arm64, and matches the expected newer version.
     static func validateCandidate(
         current: AppBundleInspection,
@@ -147,9 +148,8 @@ enum AppUpdateVerifier {
               let candidateTeam = candidate.teamIdentifier, candidateTeam == currentTeam else {
             throw AppUpdateInstallError.verificationFailed("Signing team does not match the installed app.")
         }
-        guard let currentLeaf = current.leafCertificateSHA1, !currentLeaf.isEmpty,
-              let candidateLeaf = candidate.leafCertificateSHA1, candidateLeaf == currentLeaf else {
-            throw AppUpdateInstallError.verificationFailed("Signing certificate does not match the installed app.")
+        guard candidate.isIssuedByApple else {
+            throw AppUpdateInstallError.verificationFailed("The signing certificate was not issued by Apple for this team.")
         }
         guard candidate.entitlements == expectedEntitlements else {
             throw AppUpdateInstallError.verificationFailed("Candidate entitlements do not match policy.")
@@ -212,15 +212,6 @@ enum AppUpdateVerifier {
         let isAdHoc = (flagsRaw & SecCodeSignatureFlags.adhoc.rawValue) != 0
         let hasHardenedRuntime = (flagsRaw & SecCodeSignatureFlags.runtime.rawValue) != 0
 
-        let leafSHA1: String?
-        if let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate],
-           let leaf = certs.first {
-            let der = SecCertificateCopyData(leaf) as Data
-            leafSHA1 = Insecure.SHA1.hash(data: der).map { String(format: "%02X", $0) }.joined()
-        } else {
-            leafSHA1 = nil
-        }
-
         var normalizedEntitlements: [String: Bool] = [:]
         if let rawEntitlements = info[kSecCodeInfoEntitlementsDict as String] as? [String: Any] {
             for (key, value) in rawEntitlements {
@@ -237,13 +228,23 @@ enum AppUpdateVerifier {
             bundleIdentifier: bundleIdentifier,
             shortVersion: shortVersion,
             teamIdentifier: teamIdentifier,
-            leafCertificateSHA1: leafSHA1,
+            isIssuedByApple: teamIdentifier.map { isIssuedByApple(code, team: $0, flags: validityFlags) } ?? false,
             isAdHoc: isAdHoc,
             hasHardenedRuntime: hasHardenedRuntime,
             strictSignatureValid: strictValid,
             entitlements: normalizedEntitlements,
             hasArm64Executable: hasArm64
         )
+    }
+
+    private static func isIssuedByApple(_ code: SecStaticCode, team: String, flags: SecCSFlags) -> Bool {
+        // The team comes from the bundle, so it must not be able to change the requirement.
+        guard team.count == 10, team.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) else { return false }
+        let text = "anchor apple generic and identifier \"\(expectedBundleIdentifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
     }
 
     /// Reads the Mach-O header directly to confirm arm64 support without spawning `file` or `lipo`.
@@ -625,8 +626,30 @@ struct AppUpdateInstaller: Sendable {
             throw error
         }
 
+        Self.pruneBackups(in: backupRootURL())
+
         // Hand off clean shutdown to AppKit; the detached helper swaps and relaunches once we exit.
         await terminateApp()
+    }
+
+    /// Keeps the last three copies. Only touches folders that this updater or
+    /// `install-verified-app.sh` made, holding nothing but one app.
+    private static func pruneBackups(in root: URL) {
+        let manager = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        let folders = (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys))) ?? []
+        let backups = folders.compactMap { folder -> (url: URL, date: Date)? in
+            guard folder.lastPathComponent.wholeMatch(of: #/rollback\.(selfupdate\.)?[A-Za-z0-9]+/#) != nil,
+                  let values = try? folder.resourceValues(forKeys: keys),
+                  values.isDirectory == true, values.isSymbolicLink != true,
+                  (try? manager.contentsOfDirectory(atPath: folder.path)) == ["Nuvi.app"] else { return nil }
+            return (folder, values.contentModificationDate ?? .distantFuture)
+        }
+        for backup in backups.sorted(by: { $0.date > $1.date }).dropFirst(3) {
+            do { try manager.removeItem(at: backup.url) } catch {
+                NuviLog.write("Nuvi/update: an old rollback was not removed: \(error.localizedDescription)")
+            }
+        }
     }
 
     private static func runDitto(

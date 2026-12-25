@@ -27,6 +27,16 @@ quiescent() {
     pgrep -x Nuvi >/dev/null || result=$?
     [ "$result" = 1 ] || fail "quit Nuvi normally before installing (process check status: $result)"
 }
+# Only folders this installer or the updater made, holding nothing but one app.
+prune_backups() {
+    local path kept=0
+    ls -1dt "$BACKUPS"/rollback.* | while IFS= read -r path; do
+        [[ "${path##*/}" =~ ^rollback\.(selfupdate\.)?[A-Za-z0-9]+$ ]] || continue
+        [ -d "$path" ] && [ ! -L "$path" ] && [ ! -L "$path/Nuvi.app" ] && [ "$(ls -A "$path")" = Nuvi.app ] || continue
+        kept=$((kept + 1))
+        [ "$kept" -le 3 ] || rm -rf "$path" || echo "Old rollback not removed: $path" >&2
+    done
+}
 quiescent
 LOCK="$PARENT/.Nuvi-install.lock"
 mkdir "$LOCK" || fail "another installation may be active: $LOCK"
@@ -56,10 +66,10 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 REPORT="$("$ROOT/scripts/verify-app.sh" "$CANDIDATE")"
-IDENTITY="$(printf '%s\n' "$REPORT" | sed -n 's/^Identity=//p')"
-[ -n "$IDENTITY" ] || fail "candidate identity missing"
+TEAM="$(printf '%s\n' "$REPORT" | sed -n 's/^Team=//p')"
+[ -n "$TEAM" ] || fail "candidate team missing"
 if [ -e "$DEST" ]; then
-    "$ROOT/scripts/verify-app.sh" "$DEST" --identity "$IDENTITY" >/dev/null
+    "$ROOT/scripts/verify-app.sh" "$DEST" --team "$TEAM" >/dev/null
     # Resolve existing symlink ancestors and lexical dot segments before mkdir,
     # so rejecting an unsafe backup root cannot mutate either signed app.
     case "$BACKUPS" in /*) rest="${BACKUPS#/}";; *) rest="${PWD#/}/$BACKUPS";; esac
@@ -79,23 +89,26 @@ if [ -e "$DEST" ]; then
     BACKUP_DIR="$(mktemp -d "$BACKUPS/rollback.XXXXXX")"
     BACKUP="$BACKUP_DIR/Nuvi.app"
     ditto --rsrc --extattr --acl "$DEST" "$BACKUP"
-    "$ROOT/scripts/verify-app.sh" "$BACKUP" --identity "$IDENTITY" --compare "$DEST" >/dev/null
+    "$ROOT/scripts/verify-app.sh" "$BACKUP" --team "$TEAM" --compare "$DEST" >/dev/null
 fi
 # Same parent volume: both replacement renames are local, not cross-volume copies.
 STAGE="$(mktemp -d "$PARENT/.Nuvi-install.XXXXXX")"
 ditto --rsrc --extattr --acl "$CANDIDATE" "$STAGE/Nuvi.app"
-"$ROOT/scripts/verify-app.sh" "$STAGE/Nuvi.app" --identity "$IDENTITY" --compare "$CANDIDATE" >/dev/null
+"$ROOT/scripts/verify-app.sh" "$STAGE/Nuvi.app" --team "$TEAM" --compare "$CANDIDATE" >/dev/null
 quiescent
 if [ -e "$DEST" ]; then
     # Revalidate immediately before moving the original, after staging completes.
-    "$ROOT/scripts/verify-app.sh" "$BACKUP" --identity "$IDENTITY" --compare "$DEST" >/dev/null
+    "$ROOT/scripts/verify-app.sh" "$BACKUP" --team "$TEAM" --compare "$DEST" >/dev/null
     OLD="$STAGE/previous-Nuvi.app"
     mv "$DEST" "$OLD"
 fi
 mv "$STAGE/Nuvi.app" "$DEST"
 REPLACED=1
-"$ROOT/scripts/verify-app.sh" "$DEST" --identity "$IDENTITY" --compare "$CANDIDATE" >/dev/null
-if [ -n "$OLD" ]; then "$ROOT/scripts/verify-app.sh" "$BACKUP" --identity "$IDENTITY" --compare "$OLD" >/dev/null; fi
+"$ROOT/scripts/verify-app.sh" "$DEST" --team "$TEAM" --compare "$CANDIDATE" >/dev/null
+if [ -n "$OLD" ]; then "$ROOT/scripts/verify-app.sh" "$BACKUP" --team "$TEAM" --compare "$OLD" >/dev/null; fi
 echo "==> Installed and verified: $DEST"
-[ -z "$BACKUP" ] || echo "Rollback: $BACKUP"
+if [ -n "$BACKUP" ]; then
+    echo "Rollback: $BACKUP"
+    prune_backups || true
+fi
 echo "Launch with: open \"$DEST\""

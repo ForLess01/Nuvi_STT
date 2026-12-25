@@ -50,6 +50,11 @@ if "--force" in args:
 app = Path(args[-1])
 if "--verify" in args:
     if (app / "invalid").exists(): sys.exit(3)
+    if any(a.startswith("-R==") for a in args): sys.exit("codesign rejects a second =")
+    # A requirement only holds for the team that signed the app.
+    team = "OTHERTEAM1" if (app / "other-team").exists() else "TEAM123456"
+    if any(a.startswith("-R=") and f'"{team}"' not in a for a in args): sys.exit(3)
+    if (app / "not-apple").exists() and any(a.startswith("-R=") for a in args): sys.exit(3)
     if os.environ.get("FAIL_POSTCHECK") and str(app) == os.environ.get("TARGET") and (app / "Contents/MacOS/Nuvi").read_bytes() == b"candidate": sys.exit(4)
     sys.exit(0)
 if "--entitlements" in args:
@@ -73,7 +78,8 @@ if any(a.startswith("--extract-certificates") for a in args):
     prefix = opt.split("=", 1)[1]
     Path(prefix + "0").write_text("BB" if (app / "wrong-signer").exists() else "AA"); sys.exit(0)
 runtime = "" if (app / "missing-runtime").exists() else "CodeDirectory flags=0x10000(runtime)"
-print("Identifier=com.nuvi.app\\nAuthority=Apple Development: Fixture (TEAM123456)\\nTeamIdentifier=TEAM123456\\n" + runtime, file=sys.stderr)
+team = "OTHERTEAM1" if (app / "other-team").exists() else "TEAM123456"
+print("Identifier=com.nuvi.app\\nAuthority=Apple Development: Fixture (TEAM123456)\\nTeamIdentifier=" + team + "\\n" + runtime, file=sys.stderr)
 ''')
         self.tool("openssl", 'print("sha1 Fingerprint=" + ":".join([Path(args[args.index("-in")+1]).read_text()] * 20))')
         self.tool("lipo", 'print("arm64")')
@@ -220,11 +226,50 @@ sys.exit(result.returncode)
         subprocess.run(["/usr/bin/xattr", "-w", "org.nuvi.fixture", "metadata", str(target)], check=True)
         self.assertNotEqual(self.run_script("verify-app.sh", target, "--compare", candidate).returncode, 0)
 
-    def test_wrong_installed_signer_preserves_original(self):
+    def test_another_team_preserves_original(self):
         candidate, target = self.apps()
-        (target / "wrong-signer").touch()
+        (target / "other-team").touch()
         self.assertNotEqual(self.install(candidate, target).returncode, 0)
         self.assert_original(target)
+
+    def test_renewed_certificate_of_the_same_team_installs(self):
+        candidate, target = self.apps()
+        (target / "wrong-signer").touch()  # The installed app has the old certificate.
+        result = self.install(candidate, target)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((target / "Contents/MacOS/Nuvi").read_bytes(), b"candidate")
+
+    def test_team_name_without_an_apple_certificate_is_rejected(self):
+        candidate, target = self.apps()
+        (candidate / "not-apple").touch()
+        self.assertNotEqual(self.install(candidate, target).returncode, 0)
+        self.assert_original(target)
+
+    def test_only_the_last_three_rollbacks_of_the_installer_stay(self):
+        candidate, target = self.apps()
+        root = self.root / "backups"
+        names = ["rollback.aaaaaa", "rollback.selfupdate.0AB1", "rollback.cccccc", "rollback.dddddd",
+                 "rollback.withfile", "saved-by-hand"]
+        for age, name in enumerate(reversed(names)):
+            self.make_app(root / name / "Nuvi.app", name.encode())
+            if name == "rollback.withfile": (root / name / "notes.txt").write_text("mine")
+            os.utime(root / name, (1_000_000 + age, 1_000_000 + age))
+        (root / "rollback.linked").symlink_to(root / "saved-by-hand")
+        result = self.install(candidate, target)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        left = {path.name for path in root.iterdir()}
+        new = left - set(names) - {"rollback.linked"}
+        self.assertEqual(len(new), 1)
+        self.assert_original(root / new.pop() / "Nuvi.app")
+        self.assertEqual(left & set(names), {"rollback.aaaaaa", "rollback.selfupdate.0AB1", "rollback.withfile", "saved-by-hand"})
+        self.assertIn("rollback.linked", left)
+
+    def test_a_failed_installation_keeps_every_rollback(self):
+        candidate, target = self.apps()
+        for index in range(5): self.make_app(self.root / f"backups/rollback.old{index}00/Nuvi.app")
+        self.env["FAIL_POSTCHECK"] = "1"
+        self.assertNotEqual(self.install(candidate, target).returncode, 0)
+        self.assertGreaterEqual(len(list((self.root / "backups").iterdir())), 5)
 
     def test_backup_and_stage_corruption_preserve_original(self):
         candidate, target = self.apps()
