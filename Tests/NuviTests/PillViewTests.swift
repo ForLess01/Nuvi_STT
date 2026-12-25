@@ -47,13 +47,17 @@ final class PillViewTests: XCTestCase {
         let failures: [InsertionFailure] = [
             .fieldNotRecognized, .eventsNotSent, .targetChanged, .notConfirmed, .accessibilityMissing
         ]
+        let detail = "The operation couldn’t be completed. (com.apple.CoreML error 0.)"
         var english: [String] = []
         for language in [AppLanguage.english, .spanish] {
             settings.interfaceLanguage = language.rawValue
             let errors = failures.map(NuviError.insertion) + [
                 .micPermissionDenied, .micInUse, .noAudioReceived, .systemAudioSilent,
-                .assetUnavailable, .noSpeechDetected
+                .assetUnavailable, .noSpeechDetected, .captureInterrupted, .speechPermissionDenied,
+                .micUnavailable(detail), .nativeDuckingUnavailable(detail), .engineUnavailable(detail),
+                .engineFailed(detail), .modelNotLoaded(detail), .translationFailed(detail)
             ]
+            XCTAssertFalse(errors.contains { $0.display.contains(detail) }, "Technical reasons go to the log")
             XCTAssertEqual(Set(errors.map(\.code)).count, errors.count, "One code per cause")
             for text in errors.map(\.display) {
                 let height = (text as NSString).boundingRect(

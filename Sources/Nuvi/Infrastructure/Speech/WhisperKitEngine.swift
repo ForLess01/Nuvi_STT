@@ -124,7 +124,7 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
             preparedModelID = modelID
         } catch is CancellationError { throw CancellationError() }
         catch {
-            throw TranscriptionError.underlying("WhisperKit could not load the local model. Delete and download it again in Settings. \(error.localizedDescription)")
+            throw NuviError.modelNotLoaded("WhisperKit: \(error)")
         }
     }
 

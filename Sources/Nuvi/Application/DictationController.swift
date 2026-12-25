@@ -516,7 +516,7 @@ public final class DictationController: ObservableObject {
                         "Haz clic en un campo de texto antes de iniciar Live"
                     )
                 )
-                NuviLog.write("Nuvi/notice [\(error.code)]: \(error.message)")
+                NuviLog.write("Nuvi/notice \(error.logText)")
                 // The last notice stays as the state after the pill hides; repeating it would show nothing.
                 state = .idle
                 state = .notice(error.display)
@@ -965,7 +965,7 @@ public final class DictationController: ObservableObject {
         guard ownsSession(id) else { return }
         cancelCompletionFeedback()
         cancelLiveInsertion()
-        NuviLog.write("Nuvi/notice [\(error.code)]: \(error.message)")
+        NuviLog.write("Nuvi/notice \(error.logText)")
         state = .notice(error.display)
         level = 0
         spectrum = .zero
@@ -981,7 +981,7 @@ public final class DictationController: ObservableObject {
         guard ownsSession(id) else { return }
         cancelCompletionFeedback()
         cancelLiveInsertion()
-        NuviLog.write("Nuvi/error [\(error.code)]: \(error.message)")
+        NuviLog.write("Nuvi/error \(error.logText)")
         audioControl.stop(id: id)
         NuviSound.error()
         state = .error(error.display)
@@ -1027,19 +1027,7 @@ public final class DictationController: ObservableObject {
         if let coded = error as? NuviError { return coded }
         if case AudioCaptureError.microphoneInUse = error { return .micInUse }
         if case let AudioCaptureError.microphoneUnavailable(reason) = error { return .micUnavailable(reason) }
-        if case let AudioCaptureError.nativeDuckingUnavailable(reason) = error {
-            let englishGuidance = "Audio Ducking is unavailable. Disable Audio Ducking or select a supported microphone."
-            let detail = reason.hasPrefix(englishGuidance)
-                ? String(reason.dropFirst(englishGuidance.count)).trimmingCharacters(in: .whitespaces)
-                : reason
-            let guidance = tr(
-                "Audio Ducking is unavailable. Disable Audio Ducking or select a supported microphone.",
-                "La atenuación de audio no está disponible. Desactiva Audio Ducking o selecciona un micrófono compatible."
-            )
-            return .nativeDuckingUnavailable(
-                detail.isEmpty ? guidance : "\(guidance) \(detail)"
-            )
-        }
+        if case let AudioCaptureError.nativeDuckingUnavailable(reason) = error { return .nativeDuckingUnavailable(reason) }
         if case let TranscriptionError.unsupportedLocale(id) = error { return .unsupportedLocale(id) }
         if case TranscriptionError.assetUnavailable = error { return .assetUnavailable }
         if case let TranscriptionError.engineUnavailable(reason) = error { return .engineUnavailable(reason) }

@@ -12,11 +12,17 @@ import Foundation
 public struct NuviError: Error, Sendable, Equatable {
     public let code: String
     public let message: String
+    /// The technical reason. It goes to the log and never to the pill, where it does not fit.
+    public let detail: String?
 
-    public init(_ code: String, _ message: String) {
+    public init(_ code: String, _ message: String, detail: String? = nil) {
         self.code = code
         self.message = message
+        self.detail = detail
     }
+
+    /// One line for the log.
+    var logText: String { "[\(code)]: \(message)" + (detail.map { " — \($0)" } ?? "") }
 
     /// One-liner for the pill: human message with the code appended for support.
     public var display: String { "\(message) (\(code))" }
@@ -44,12 +50,18 @@ public extension NuviError {
     static var micInUse: NuviError {
         NuviError("NUVI-A02", trLocalized("Another app is using the microphone", "Otra app está usando el micrófono"))
     }
-    static func micUnavailable(_ reason: String) -> NuviError { NuviError("NUVI-A03", reason) }
+    static func micUnavailable(_ reason: String) -> NuviError {
+        NuviError("NUVI-A03", trLocalized(
+            "The selected audio input is not available", "La entrada de audio elegida no está disponible"
+        ), detail: reason)
+    }
     static var noAudioReceived: NuviError {
         NuviError("NUVI-A05", trLocalized("No sound arrived from the microphone", "No llegó sonido del micrófono"))
     }
     static func nativeDuckingUnavailable(_ reason: String) -> NuviError {
-        NuviError("NUVI-A06", reason)
+        NuviError("NUVI-A06", trLocalized(
+            "Audio Ducking does not work with this input", "Audio Ducking no funciona con esta entrada"
+        ), detail: reason)
     }
 
     /// macOS does not say whether the permission is missing or nothing is playing.
@@ -70,16 +82,36 @@ public extension NuviError {
     static func unsupportedLocale(_ id: String) -> NuviError {
         NuviError("NUVI-T01", trLocalized("Language not supported: \(id)", "Idioma no compatible: \(id)"))
     }
-    static func engineUnavailable(_ reason: String) -> NuviError { NuviError("NUVI-T02", reason) }
+    static func engineUnavailable(_ reason: String) -> NuviError {
+        NuviError("NUVI-T02", trLocalized(
+            "The speech engine is not available", "El motor de voz no está disponible"
+        ), detail: reason)
+    }
     static var assetUnavailable: NuviError {
         NuviError("NUVI-T03", trLocalized("The speech model is not installed", "El modelo de voz no está instalado"))
     }
     static var noSpeechDetected: NuviError {
         NuviError("NUVI-T05", trLocalized("No speech detected", "No se detectó voz"))
     }
-    static func engineFailed(_ reason: String) -> NuviError { NuviError("NUVI-T06", reason) }
+    static var speechPermissionDenied: NuviError {
+        NuviError("NUVI-T08", trLocalized(
+            "Allow Speech Recognition for Nuvi", "Permite Reconocimiento de voz a Nuvi"
+        ))
+    }
+    static func engineFailed(_ reason: String) -> NuviError {
+        NuviError("NUVI-T06", trLocalized(
+            "The speech model failed: try again", "El modelo de voz falló: prueba de nuevo"
+        ), detail: reason)
+    }
+    static func modelNotLoaded(_ reason: String) -> NuviError {
+        NuviError("NUVI-T09", trLocalized(
+            "The speech model did not load: download it again", "El modelo de voz no cargó: descárgalo de nuevo"
+        ), detail: reason)
+    }
     static func translationFailed(_ reason: String) -> NuviError {
-        NuviError("NUVI-T07", trLocalized("Translation failed: \(reason)", "Falló la traducción: \(reason)"))
+        NuviError("NUVI-T07", trLocalized(
+            "The text could not be translated", "No se pudo traducir el texto"
+        ), detail: reason)
     }
 
     // MARK: Output (O)

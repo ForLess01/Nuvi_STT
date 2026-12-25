@@ -79,7 +79,8 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
 
         let authorization = await preparationHooks.requestAuthorization()
         guard authorization == .authorized else {
-            throw TranscriptionError.engineUnavailable(Self.describeSpeechAuthorization(authorization))
+            NuviLog.write("Nuvi/speech: recognition is not authorized (status \(authorization.rawValue))")
+            throw NuviError.speechPermissionDenied
         }
 
         let target = locale.identifier(.bcp47)
@@ -213,21 +214,6 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
             SFSpeechRecognizer.requestAuthorization { status in
                 continuation.resume(returning: status)
             }
-        }
-    }
-
-    private static func describeSpeechAuthorization(_ status: SFSpeechRecognizerAuthorizationStatus) -> String {
-        switch status {
-        case .notDetermined:
-            return "Speech recognition access not determined"
-        case .denied:
-            return "Speech recognition access denied"
-        case .restricted:
-            return "Speech recognition is restricted on this Mac"
-        case .authorized:
-            return "Speech recognition authorized"
-        @unknown default:
-            return "Speech recognition access unavailable"
         }
     }
 

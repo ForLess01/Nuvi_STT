@@ -71,7 +71,7 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
             preparedModelID = modelID
         } catch is CancellationError { throw CancellationError() }
         catch {
-            throw TranscriptionError.underlying("Parakeet could not load the local model. Delete and download it again in Settings. \(error.localizedDescription)")
+            throw NuviError.modelNotLoaded("Parakeet: \(error)")
         }
     }
 
