@@ -9,7 +9,7 @@ import WhisperKit
 /// The real implementation is compiled only when the WhisperKit package is
 /// present (`#if canImport`), so the project always builds. To enable it:
 ///   1. Add to Package.swift:
-///        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.0.0")
+///        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.2.0")
 ///      and the product `.product(name: "WhisperKit", package: "argmax-oss-swift")`.
 ///   2. Rebuild. `canImport(WhisperKit)` flips on and this becomes live.
 ///

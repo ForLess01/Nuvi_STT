@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -7,10 +7,12 @@ let package = Package(
     dependencies: [
         // Included fallback engine for Auto/WhisperKit modes. A true
         // SpeechAnalyzer-only build would need a separate manifest/target.
-        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.0.0"),
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.2.0"),
         // NVIDIA Parakeet (TDT) CoreML ASR for Apple Silicon. WhisperKit only
         // runs Whisper, so Parakeet needs its own engine backed by this.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.9.0")
+        // ParakeetEngine loads the model files itself, so check it when this changes.
+        // No traits: text to speech, speaker diarization and their engine stay out.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", .upToNextMinor(from: "0.18.8"), traits: [])
     ],
     targets: [
         .executableTarget(
