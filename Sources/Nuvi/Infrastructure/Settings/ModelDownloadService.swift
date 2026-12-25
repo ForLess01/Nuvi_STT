@@ -23,10 +23,17 @@ public struct AppModel: Identifiable, Codable, Equatable {
     /// Spanish description; falls back to `desc` when absent.
     public var descEs: String?
     public var engine: ModelEngine
-    public var accuracy: Double
-    public var speed: Double
+    /// Wrong words per 100 spoken, measured with the same recordings for every model.
+    /// Nil when nobody measured it, or it does not know the language.
+    public var errorsEs: Double?
+    public var errorsEn: Double?
+    /// Seconds of speech it transcribes in one second.
+    public var speed: Double?
     public var sizeBytes: Int64
-    public var ramBytes: Int64
+    /// Memory in use after transcribing, the Neural Engine's included.
+    public var ramBytes: Int64?
+    /// How many languages it understands.
+    public var languages: Int
     public var icon: String
     /// Direct download URL. Present for WhisperKit models; `nil` for Parakeet,
     /// where FluidAudio owns the download.
@@ -46,7 +53,7 @@ public struct AppModel: Identifiable, Codable, Equatable {
     // Backwards-compatible default so older JSON without an `engine` key still
     // decodes as a WhisperKit model.
     enum CodingKeys: String, CodingKey {
-        case id, name, desc, descEs, engine, accuracy, speed, sizeBytes, ramBytes, icon, downloadUrl, parakeetVersion, recommended, retired
+        case id, name, desc, descEs, engine, errorsEs, errorsEn, speed, languages, sizeBytes, ramBytes, icon, downloadUrl, parakeetVersion, recommended, retired
     }
 
     public init(from decoder: Decoder) throws {
@@ -56,10 +63,12 @@ public struct AppModel: Identifiable, Codable, Equatable {
         desc = try c.decode(String.self, forKey: .desc)
         descEs = try c.decodeIfPresent(String.self, forKey: .descEs)
         engine = try c.decodeIfPresent(ModelEngine.self, forKey: .engine) ?? .whisperKit
-        accuracy = try c.decode(Double.self, forKey: .accuracy)
-        speed = try c.decode(Double.self, forKey: .speed)
+        errorsEs = try c.decodeIfPresent(Double.self, forKey: .errorsEs)
+        errorsEn = try c.decodeIfPresent(Double.self, forKey: .errorsEn)
+        speed = try c.decodeIfPresent(Double.self, forKey: .speed)
+        languages = try c.decode(Int.self, forKey: .languages)
         sizeBytes = try c.decode(Int64.self, forKey: .sizeBytes)
-        ramBytes = try c.decode(Int64.self, forKey: .ramBytes)
+        ramBytes = try c.decodeIfPresent(Int64.self, forKey: .ramBytes)
         icon = try c.decode(String.self, forKey: .icon)
         downloadUrl = try c.decodeIfPresent(String.self, forKey: .downloadUrl)
         parakeetVersion = try c.decodeIfPresent(String.self, forKey: .parakeetVersion)
@@ -68,18 +77,21 @@ public struct AppModel: Identifiable, Codable, Equatable {
     }
 
     public init(id: String, name: String, desc: String, descEs: String? = nil, engine: ModelEngine,
-                accuracy: Double, speed: Double, sizeBytes: Int64, ramBytes: Int64,
-                icon: String, downloadUrl: String? = nil, parakeetVersion: String? = nil,
+                errorsEs: Double? = nil, errorsEn: Double? = nil, speed: Double? = nil,
+                sizeBytes: Int64 = 1, ramBytes: Int64? = nil, languages: Int = 1,
+                icon: String = "waveform", downloadUrl: String? = nil, parakeetVersion: String? = nil,
                 recommended: Bool = false, retired: Bool = false) {
         self.id = id
         self.name = name
         self.desc = desc
         self.descEs = descEs
         self.engine = engine
-        self.accuracy = accuracy
+        self.errorsEs = errorsEs
+        self.errorsEn = errorsEn
         self.speed = speed
         self.sizeBytes = sizeBytes
         self.ramBytes = ramBytes
+        self.languages = languages
         self.icon = icon
         self.downloadUrl = downloadUrl
         self.parakeetVersion = parakeetVersion

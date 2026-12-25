@@ -83,27 +83,28 @@ struct ModelsLibraryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Cabecera: Título y Selector de Filtros
-            HStack {
-                Text(tr("Models Library", "Biblioteca de Modelos"))
-                    .font(.system(size: 24, weight: .bold))
-
-                Spacer()
-
-                Picker("", selection: $selectedFilter) {
-                    ForEach(FilterType.allCases) { filter in
-                        Text(filter.label).tag(filter)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 360)
-            }
+            Text(tr("Models Library", "Biblioteca de modelos"))
+                .font(.system(size: 24, weight: .bold))
 
             // Descripción general
-            Text(tr("Choose the engine and model that fit your workflow. Whisper (OpenAI) offers higher-accuracy variants at more cost; Parakeet (FluidAudio) prioritizes multilingual speed. Activating a model switches Nuvi to its engine automatically.",
-                    "Elige el motor y modelo que mejor se adapte a tu flujo. Whisper (OpenAI) ofrece variantes de mayor precisión a mayor costo; Parakeet (FluidAudio) prioriza velocidad multilingüe. Al activar un modelo, Nuvi cambia automáticamente al motor correspondiente."))
+            Text(tr("Everything runs on this Mac. Parakeet is the fastest and enough for most people; Whisper knows more languages. Using a model also switches Nuvi to its engine.",
+                    "Todo funciona en esta Mac. Parakeet es el más rápido y alcanza para la mayoría; Whisper conoce más idiomas. Al usar un modelo, Nuvi también cambia a su motor."))
                 .font(.subheadline)
                 .foregroundColor(.secondary)
+
+            Text(tr("Figures measured with Nuvi on a Mac with an M5 Pro: 100 public recordings per language, the same for every model. An older Mac takes longer; the accuracy is the same.",
+                    "Cifras medidas con Nuvi en una Mac con M5 Pro: 100 grabaciones públicas por idioma, las mismas para todos los modelos. Una Mac más antigua tarda más; la precisión es la misma."))
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Picker("", selection: $selectedFilter) {
+                ForEach(FilterType.allCases) { filter in
+                    Text(filter.label).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 360)
 
             // Banner de error, si lo hay
             if let error = downloadService.lastError {
@@ -132,6 +133,7 @@ struct ModelsLibraryView: View {
                     ForEach(filteredModels) { model in
                         ModelCardView(
                             model: model,
+                            metrics: ModelMetric.all(for: model, among: downloadService.catalog.filter { !$0.retired }, language: loc.language),
                             isDownloaded: downloadService.downloadedModels.contains(model.id),
                             isActive: ModelLibrarySelection.isActive(model: model, configuration: configuration),
                             isPaused: downloadService.isDownloadPaused(modelId: model.id),
@@ -196,8 +198,7 @@ struct ModelsLibraryView: View {
             if let fraction = downloadService.downloadProgress[model.id] {
                 return .determinate(fraction)
             }
-            // FluidAudio does not expose byte progress. Keep the activity
-            // indeterminate while paused, but the card renders a static pause
+            // Nothing had arrived yet. Keep the activity indeterminate while paused, but the card renders a static pause
             // glyph instead of a misleading spinner.
             return .indeterminate
         }

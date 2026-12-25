@@ -45,7 +45,8 @@ include speech models. Prefer a source build? See [development](docs/development
 | **Simulated ferrofluid** | A real fluid simulation driven by the sound itself: eight pitch bands power eight magnets that pull and stretch a pool of black liquid, a whisper as much as a song, and silence gathers it again. A second style raises magnetic spikes. |
 | **Menu bar popup** | Start or stop dictation, switch modes, copy recent transcriptions and change everyday settings. |
 | **LIVE & translation · Beta** | Insert text progressively or translate output with Apple's Translation framework. |
-| **Your writing workflow** | Recent transcriptions, vocabulary replacements and modes for formatting or app-specific preferences. |
+| **Modes** | Change how the text is written with one click in the menu bar, or on its own per app: as you say it, a chat message without the final period, a search, a list item, uppercase, or your own. |
+| **Your writing workflow** | Recent transcriptions and vocabulary replacements. |
 
 <details>
 <summary><strong>Watch Nuvi in action</strong></summary>
@@ -117,12 +118,12 @@ engine and language.
 | **SpeechAnalyzer** · default | Apple's `SpeechAnalyzer` and `SpeechTranscriber` | Language availability depends on supported locales and installed Apple speech assets. |
 | **Auto** | SpeechAnalyzer with WhisperKit fallback | May need assets for either engine. |
 | **WhisperKit** | Whisper models through CoreML | Select and manage models in the Models Library. One dictation lasts up to an hour, then it ends and is delivered. |
-| **Parakeet** | NVIDIA Parakeet TDT through FluidAudio | Activating a Parakeet model selects this engine. It detects the language by itself; v2 only understands English. |
+| **Parakeet** | NVIDIA Parakeet TDT, and Moondream's Parakeet Ultra based on it, through FluidAudio | Activating a Parakeet model selects this engine. It detects the language by itself; v2 only understands English. **Ultra** is the recommended one. |
 
 Engine and model changes apply to the next dictation. An active recording keeps
-its original configuration. Model sizes and memory figures in the library are
-guidance, not a performance guarantee; this repository does not provide a
-comparative speed or accuracy benchmark.
+its original configuration. The accuracy, speed and memory in the library were
+[measured](docs/development.md#measuring-the-models) with Nuvi, with the same
+recordings for every model. Your voice, microphone and Mac will give others.
 
 </details>
 
@@ -134,6 +135,10 @@ comparative speed or accuracy benchmark.
   The standard bundle stores its local history at
   `~/Library/Application Support/com.nuvi.app/history.json`. Text dictated into a
   password field is never stored.
+- **The history can delete itself.** In **Settings → History**, choose every
+  hour, 24 hours, 7 days or 30 days. When the oldest text reaches that age, all
+  of the history is deleted, with nothing left in the Trash. Off by default.
+  Copies made by Time Machine or another backup are out of Nuvi's reach.
 - **Translation is optional and Beta.** Output can remain in the original
   language or target English (US), English (UK), Portuguese (Brazil), Spanish,
   French, German or Italian. Supported pairs and downloaded language assets

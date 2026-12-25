@@ -8,7 +8,7 @@ import WhisperKit
 final class ModelPreparationTests: XCTestCase {
     private var model: AppModel {
         AppModel(id: "openai_whisper-test", name: "Test", desc: "Fixture", engine: .whisperKit,
-                 accuracy: 1, speed: 1, sizeBytes: 1, ramBytes: 1, icon: "waveform")
+                 sizeBytes: 1, ramBytes: 1, icon: "waveform")
     }
 
     func testAutomaticAcquisitionCoalescesAndReturnsIndependentReadSnapshot() async throws {
@@ -253,7 +253,7 @@ final class ModelPreparationTests: XCTestCase {
     func testParakeetKeepsTheSameCopyUntilTheModelChangesOrIsDeleted() async throws {
         let root = temporaryRoot()
         let parakeet = AppModel(id: "parakeet-test-v3", name: "Test", desc: "Fixture", engine: .parakeet,
-                                accuracy: 1, speed: 1, sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: "v3")
+                                sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: "v3")
         let canonical = try XCTUnwrap(ModelStorage.parakeetDirectory(version: "v3", root: root))
         let required = try XCTUnwrap(ModelStorage.parakeetRequiredFiles(version: "v3"))
         func writeModel() throws {

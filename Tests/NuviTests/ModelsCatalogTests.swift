@@ -62,11 +62,51 @@ final class ModelsCatalogTests: XCTestCase {
         XCTAssertFalse(turbo.retired)
         XCTAssertLessThan(turbo.sizeBytes, 700_000_000)
 
+        // 3 GB fall back to the CPU on macOS 27 with an M1 to M3; Medium needs twice as much as Turbo for a similar accuracy.
+        XCTAssertEqual(Set(catalog.filter { $0.retired }.map(\.id)),
+                       [old.id, "openai_whisper-large-v3", "openai_whisper-medium"])
+        XCTAssertLessThan(catalog.filter { !$0.retired }.map(\.sizeBytes).max() ?? 0, 1_000_000_000)
+
         for model in catalog {
             XCTAssertFalse(model.desc.contains("Japanese") || (model.descEs ?? "").contains("japonés"), model.id)
             XCTAssertFalse((model.descEs ?? "").isEmpty, model.id)
             XCTAssertEqual(ModelStorage.parakeetVersion(modelID: model.id) == model.parakeetVersion, model.engine == .parakeet, model.id)
         }
+    }
+
+    func testEveryOfferedModelHasMeasuredFigures() throws {
+        for model in bundledCatalog() where !model.retired {
+            let english = try XCTUnwrap(model.errorsEn, model.id)
+            XCTAssertTrue((0.1..<50).contains(english), model.id)
+            XCTAssertGreaterThan(try XCTUnwrap(model.speed, model.id), 1, "Slower than speech: \(model.id)")
+            XCTAssertGreaterThan(try XCTUnwrap(model.ramBytes, model.id), 0, model.id)
+            // Only a model that understands English and nothing else has no figure for Spanish.
+            XCTAssertEqual(model.errorsEs == nil, model.languages == 1, model.id)
+        }
+    }
+
+    func testTheRecommendedModelIsTheMostAccurateParakeetInSpanish() throws {
+        let measured = bundledCatalog().filter { $0.engine == .parakeet && $0.errorsEs != nil }
+        XCTAssertEqual(measured.min { $0.errorsEs! < $1.errorsEs! }?.recommended, true)
+    }
+
+    func testMetricsSayWhatWasMeasured() throws {
+        let fast = AppModel(id: "a", name: "A", desc: "", engine: .parakeet, errorsEs: 2.81, errorsEn: 4.27, speed: 150, languages: 25)
+        let slow = AppModel(id: "b", name: "B", desc: "", engine: .whisperKit, errorsEn: 3.5, speed: 7, languages: 1)
+        let metrics = ModelMetric.all(for: fast, among: [fast, slow], language: .spanish)
+        XCTAssertEqual(metrics.map(\.title), ["Aciertos en español", "Aciertos en inglés", "Tiempo para 10 s de voz"])
+        XCTAssertEqual(metrics.map(\.value), ["97,2 %", "95,7 %", "0,07 s"])
+        XCTAssertEqual(metrics.map(\.isBest), [true, false, true])
+        XCTAssertEqual(metrics[0].fraction, 0.9719, accuracy: 0.0001)
+        XCTAssertEqual(metrics[2].fraction, 1)
+
+        let others = ModelMetric.all(for: slow, among: [fast, slow], language: .english)
+        XCTAssertEqual(others.map(\.value), ["Not supported", "96.5%", "1.4 s"])
+        XCTAssertEqual(others.map(\.fraction)[0], 0)
+        XCTAssertEqual(others.map(\.isBest), [false, true, false])
+
+        let unknown = AppModel(id: "c", name: "C", desc: "", engine: .whisperKit, languages: 99)
+        XCTAssertTrue(ModelMetric.all(for: unknown, among: [fast], language: .english).isEmpty, "Nothing is made up")
     }
 
     func testRetiredModelsShowOnlyToThoseWhoHaveThem() throws {

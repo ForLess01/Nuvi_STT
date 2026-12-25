@@ -217,6 +217,36 @@ kind of field, never the dictated text:
 log show --last 10m --style compact --predicate 'subsystem == "com.nuvi.app"'
 ```
 
+## Measuring the models
+
+The figures of the Models Library come from `ModelMeasurementTests`, which transcribes the same recordings
+with each model through Nuvi's own engines. Nothing in `ModelsCatalog.json` is estimated: a model that was not
+measured shows no figures.
+
+- **Recordings**: the first 100 of `es_419` and of `en_us` in
+  [FluidInference/fleurs](https://huggingface.co/datasets/FluidInference/fleurs), a copy of Google's FLEURS.
+  They are raised to the volume of somebody dictating.
+- **Words right**: 100 minus the wrong, missing and extra words per 100 spoken. Capitals, punctuation and
+  "25" for "twenty-five" are not errors. Accents are.
+- **Speed**: seconds of speech per second of work, on a Mac with an M5 Pro and macOS 27, one model at a time.
+- **Memory**: peak of the process plus what the Neural Engine holds for it.
+- With 100 recordings, differences of a few tenths may be chance.
+
+Measure an optimized build, with a separate home so that your own models are not touched. Models that are not
+in that home are downloaded.
+
+```sh
+swift build -c release --build-tests -Xswiftc -enable-testing --scratch-path /tmp/nuvi-measure
+CFFIXED_USER_HOME=/path/to/empty/home NUVI_MEASURE_AUDIO=/path/to/fleurs NUVI_MEASURE_MODEL=parakeet-ultra \
+  xcrun xctest -XCTest NuviTests.ModelMeasurementTests/testMeasureModel \
+  /tmp/nuvi-measure/out/Products/Release/NuviTests.xctest
+```
+
+`NUVI_MEASURE_DETAIL=1` also prints what was heard in each recording.
+
+To stop offering a model, set `"retired": true` instead of deleting its entry: whoever downloaded it keeps
+seeing and using it.
+
 ## File-based engine probe
 
 Nuvi supports `--probe <audio-file> [locale]`. The runner attempts **SpeechAnalyzer,

@@ -179,11 +179,11 @@ final class SettingsStoreTests: XCTestCase {
     func testModelLibraryActiveStateRespectsSelectedEngine() {
         let whisperTiny = AppModel(
             id: "openai_whisper-tiny", name: "Tiny", desc: "", engine: .whisperKit,
-            accuracy: 0.7, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "bolt"
+            sizeBytes: 1, ramBytes: 1, icon: "bolt"
         )
         let parakeetV3 = AppModel(
             id: "parakeet-tdt-0.6b-v3", name: "Parakeet v3", desc: "", engine: .parakeet,
-            accuracy: 0.9, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "globe", parakeetVersion: "v3"
+            sizeBytes: 1, ramBytes: 1, icon: "globe", parakeetVersion: "v3"
         )
 
         let speechAnalyzerConfig = TranscriptionConfiguration(engine: .speechAnalyzer, modelID: "openai_whisper-tiny")
@@ -202,11 +202,11 @@ final class SettingsStoreTests: XCTestCase {
     func testDeletingActiveModelFallsBackToRemainingDownloadedOrSpeechAnalyzer() {
         let whisperTiny = AppModel(
             id: "openai_whisper-tiny", name: "Tiny", desc: "", engine: .whisperKit,
-            accuracy: 0.7, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "bolt"
+            sizeBytes: 1, ramBytes: 1, icon: "bolt"
         )
         let parakeetV3 = AppModel(
             id: "parakeet-tdt-0.6b-v3", name: "Parakeet v3", desc: "", engine: .parakeet,
-            accuracy: 0.9, speed: 0.9, sizeBytes: 1, ramBytes: 1, icon: "globe", parakeetVersion: "v3"
+            sizeBytes: 1, ramBytes: 1, icon: "globe", parakeetVersion: "v3"
         )
         let catalog = [whisperTiny, parakeetV3]
 

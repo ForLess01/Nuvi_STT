@@ -275,8 +275,6 @@ final class ModelDownloadServiceTests: XCTestCase {
             name: "Test Whisper",
             desc: "Test model",
             engine: .whisperKit,
-            accuracy: 0.9,
-            speed: 0.9,
             sizeBytes: 1,
             ramBytes: 1,
             icon: "waveform"

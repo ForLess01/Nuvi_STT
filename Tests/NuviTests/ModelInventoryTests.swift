@@ -47,7 +47,7 @@ final class ModelInventoryTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("NuviTests-Inventory-\(UUID().uuidString)")
         let models = ["v2", "v3", "ultra"].map { version in
             AppModel(id: "parakeet-\(version)", name: version, desc: "fixture", engine: .parakeet,
-                     accuracy: 1, speed: 1, sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: version)
+                     sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: version)
         }
         let service = ModelDownloadService(testingCatalog: models, modelDownloadBase: root, parakeetModelBase: root)
         service.downloadedModels = Set(models.map(\.id)) // A stale UI/preference snapshot is not proof.
