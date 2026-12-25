@@ -83,7 +83,7 @@ public final class HotkeyManager {
         return Registration(register: {
             let status = hotkey.register(keyCode: combo.keyCode, modifiers: combo.carbonModifiers)
             if status != noErr {
-                NSLog("Nuvi: failed to register hotkey \(combo.displayString), status=\(status)")
+                NuviLog.write("Nuvi: failed to register hotkey \(combo.displayString), status=\(status)")
             }
             return status == noErr
         }, unregister: { hotkey.unregister() })

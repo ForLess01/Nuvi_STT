@@ -534,7 +534,7 @@ private struct ConfigurationPanel: View {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
         } catch {
-            NSLog("Nuvi: launch-at-login toggle failed: \(error)")
+            NuviLog.write("Nuvi: launch-at-login toggle failed: \(error)")
             launchAtLoginError = tr("Could not update login item", "No se pudo actualizar el ítem de inicio")
         }
 

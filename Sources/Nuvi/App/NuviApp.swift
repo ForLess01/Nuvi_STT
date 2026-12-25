@@ -71,7 +71,7 @@ enum NuviApp {
             reportInfrastructureFailure: { failure in
                 // Fail closed: starting without a reliable lock could duplicate
                 // hotkeys and status items. This is not treated as contention.
-                NSLog("Nuvi: single-instance lock failed (errno=\(failure))")
+                NuviLog.write("Nuvi: single-instance lock failed (errno=\(failure))")
             }
         )
     }
@@ -96,5 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         environment?.shutdown()
         environment = nil
+        VocabularyStore.shared.flushPendingSave()
+        ModesStore.shared.flushPendingSave()
+        HistoryStore.shared.flushPersistence()
     }
 }

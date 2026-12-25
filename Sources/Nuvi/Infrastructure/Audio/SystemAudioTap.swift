@@ -111,7 +111,7 @@ internal final class SystemAudioTap: SystemAudioInput, @unchecked Sendable {
             AudioObjectID(kAudioObjectSystemObject), &address, queue, listener
         )
         guard status == noErr else {
-            NSLog("Nuvi/audio: new sounds of the app will not be noticed (status \(status))")
+            NuviLog.write("Nuvi/audio: new sounds of the app will not be noticed (status \(status))")
             return
         }
         lock.withLock { processListener = listener }
@@ -139,7 +139,7 @@ internal final class SystemAudioTap: SystemAudioInput, @unchecked Sendable {
             deviceID, &address, 0, nil, UInt32(MemoryLayout<Unmanaged<CFArray>>.size), &list
         )
         guard status == noErr else {
-            NSLog("Nuvi/audio: could not follow the app's new sound (status \(status))")
+            NuviLog.write("Nuvi/audio: could not follow the app's new sound (status \(status))")
             AudioHardwareDestroyProcessTap(replacement)
             return
         }

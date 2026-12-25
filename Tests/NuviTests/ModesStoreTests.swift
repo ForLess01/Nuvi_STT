@@ -3,6 +3,14 @@ import XCTest
 
 @MainActor
 final class ModesStoreTests: XCTestCase {
+    func testQuittingRightAfterAnEditKeepsIt() {
+        let store = ModesStore(), before = store.modes
+        defer { store.modes = before; store.flushPendingSave() }
+        store.modes = [Mode(name: "last edit")]
+        store.flushPendingSave()
+        XCTAssertEqual(ModesStore().modes.map(\.name), ["last edit"])
+    }
+
     func testEffectiveModeUsesBoundModeBeforeActiveMode() {
         let store = ModesStore()
         let active = Mode(name: "Default")

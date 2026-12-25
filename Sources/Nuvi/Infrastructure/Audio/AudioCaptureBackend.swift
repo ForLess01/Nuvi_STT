@@ -649,7 +649,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
                     listener: registration.listener
                 )
                 guard status == noErr else {
-                    NSLog("Nuvi/audio: failed to add route listener (status \(status))")
+                    NuviLog.write("Nuvi/audio: failed to add route listener (status \(status))")
                     removeRouteListenersLocked(context: context)
                     throw AudioCaptureError.nativeDuckingUnavailable(
                         nativeDuckingUnavailableMessage(
@@ -742,7 +742,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
             lifecycleState = .stopped
             return verifyStoppedLocked()
         }
-        NSLog("Nuvi/audio: native stop failed (status \(status))")
+        NuviLog.write("Nuvi/audio: native stop failed (status \(status))")
         return status
     }
 
@@ -759,7 +759,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
         )
         guard status == noErr, size >= UInt32(MemoryLayout<UInt32>.size), running == 0 else {
             stopStatus = status == noErr ? Self.lifecycleClosedStatus : status
-            NSLog("Nuvi/audio: native stop did not confirm a non-running graph (status \(status), running \(running))")
+            NuviLog.write("Nuvi/audio: native stop did not confirm a non-running graph (status \(status), running \(running))")
             return stopStatus ?? Self.lifecycleClosedStatus
         }
         return noErr
@@ -774,7 +774,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
         if status == noErr {
             lifecycleState = .uninitialized
         } else {
-            NSLog("Nuvi/audio: native uninitialize failed (status \(status))")
+            NuviLog.write("Nuvi/audio: native uninitialize failed (status \(status))")
         }
         return status
     }
@@ -800,7 +800,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
             callbackOwner = nil
         } else {
             lifecycleState = .disposePending
-            NSLog("Nuvi/audio: native dispose failed (status \(status)); retaining cleanup ownership")
+            NuviLog.write("Nuvi/audio: native dispose failed (status \(status)); retaining cleanup ownership")
         }
         retainForCleanupIfNeededLocked()
         return status
@@ -821,7 +821,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
             if status == noErr {
                 continue
             }
-            NSLog("Nuvi/audio: retrying route listener removal failed (status \(status))")
+            NuviLog.write("Nuvi/audio: retrying route listener removal failed (status \(status))")
             remaining.append(registration)
         }
         failedListenerRemovals = remaining
@@ -845,7 +845,7 @@ internal final class NativeAudioUnitLifecycle: AudioUnitLifecycle, @unchecked Se
                 listener: registration.listener
             )
             guard status == noErr else {
-                NSLog("Nuvi/audio: route listener removal failed (status \(status))")
+                NuviLog.write("Nuvi/audio: route listener removal failed (status \(status))")
                 failedListenerRemovals.append(registration)
                 continue
             }
@@ -966,7 +966,7 @@ internal final class NativeAudioUnitFailureQuarantine: @unchecked Sendable {
         defer { lock.unlock() }
         guard !entries.contains(where: { $0.lifecycle === lifecycle }) else { return }
         guard entries.count < capacity else {
-            NSLog("Nuvi/audio: cleanup quarantine capacity exhausted; retaining lifecycle through native ownership")
+            NuviLog.write("Nuvi/audio: cleanup quarantine capacity exhausted; retaining lifecycle through native ownership")
             return
         }
         entries.append(Entry(lifecycle: lifecycle))

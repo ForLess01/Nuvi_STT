@@ -101,8 +101,7 @@ public enum ModelStorage {
                 do {
                     try manager.removeItem(at: entry)
                 } catch {
-                    NSLog("Nuvi: Could not reclaim orphaned model artifact %@: %@",
-                          entry.lastPathComponent, error.localizedDescription)
+                    NuviLog.write("Nuvi: Could not reclaim orphaned model artifact \(entry.lastPathComponent): \(error.localizedDescription)")
                 }
             }
         }
@@ -146,7 +145,7 @@ final class ModelReadSnapshot: @unchecked Sendable {
         let root = ownedRoot
         guard FileManager.default.fileExists(atPath: root.path) else { return }
         do { try FileManager.default.removeItem(at: root) }
-        catch { NSLog("Nuvi: Could not remove model read snapshot on shutdown: %@", error.localizedDescription) }
+        catch { NuviLog.write("Nuvi: Could not remove model read snapshot on shutdown: \(error.localizedDescription)") }
     }
 
     deinit {
@@ -154,7 +153,7 @@ final class ModelReadSnapshot: @unchecked Sendable {
         let root = ownedRoot
         DispatchQueue.global(qos: .utility).async {
             do { try FileManager.default.removeItem(at: root) }
-            catch { NSLog("Nuvi: Could not remove model read snapshot: %@", error.localizedDescription) }
+            catch { NuviLog.write("Nuvi: Could not remove model read snapshot: \(error.localizedDescription)") }
         }
     }
 }

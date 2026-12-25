@@ -686,7 +686,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
                 let input = try openSystemAudio(configuration.input)
                 systemAudio = input
                 selection = (input.deviceID, nil)
-                NSLog("Nuvi/audio: input=system audio (id=\(input.deviceID))")
+                NuviLog.write("Nuvi/audio: input=system audio (id=\(input.deviceID))")
             } else {
                 selection = try inputDeviceOverride.map { ($0, nil) }
                     ?? chosenInputDevice(configuration: backendConfiguration)
@@ -699,7 +699,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
             activeDiagnostics = backend.diagnostics.with(selectedInputUID: selection.uid)
             lastDiagnostics = activeDiagnostics
             if backend.usesBluetoothInput {
-                NSLog("Nuvi/audio: Bluetooth input selected; applying speech gain while macOS uses hands-free/HFP quality")
+                NuviLog.write("Nuvi/audio: Bluetooth input selected; applying speech gain while macOS uses hands-free/HFP quality")
             }
 
             let (stream, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream(
@@ -741,7 +741,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
             }
             activeDiagnostics = backend.diagnostics.with(selectedInputUID: selection.uid)
             lastDiagnostics = activeDiagnostics
-            NSLog("Nuvi/audio: capture started")
+            NuviLog.write("Nuvi/audio: capture started")
             return stream
         } catch let error as AudioCaptureError {
             cleanupCaptureLocked()
@@ -752,7 +752,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
             cleanupCaptureLocked()
             cleanup(backend: backendForCleanup)
             closeSystemAudioLocked()
-            NSLog("Nuvi/audio: failed to start microphone capture: \(String(describing: error))")
+            NuviLog.write("Nuvi/audio: failed to start microphone capture: \(String(describing: error))")
             if backendConfiguration.duckOtherAudio {
                 throw AudioCaptureError.nativeDuckingUnavailable(
                     nativeDuckingUnavailableMessage(String(describing: error))
@@ -813,8 +813,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         defer {
             let loss = session.lossDiagnostics
             if loss.hasLoss {
-                NSLog("Nuvi/audio: capture loss ring=%llu oversized=%llu stream=%llu allocation=%llu",
-                      loss.ringDrops, loss.oversizedSlices, loss.streamDrops, loss.allocationFailures)
+                NuviLog.write("Nuvi/audio: capture loss ring=\(loss.ringDrops) oversized=\(loss.oversizedSlices) stream=\(loss.streamDrops) allocation=\(loss.allocationFailures)")
             }
         }
         guard let backend else {
@@ -858,7 +857,7 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         case .automatic:
             // Automatic: prefer built-in so a Bluetooth headset stays in A2DP.
             if let builtIn = AudioInputDevice.builtInInputDeviceID() {
-                NSLog("Nuvi/audio: input=automatic (built-in id=\(builtIn))")
+                NuviLog.write("Nuvi/audio: input=automatic (built-in id=\(builtIn))")
                 return (builtIn, nil)
             }
             if let device = AudioInputDevice.defaultInputDeviceID() {
@@ -869,16 +868,16 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
             guard let device = AudioInputDevice.defaultInputDeviceID() else {
                 throw AudioCaptureError.microphoneUnavailable("No system default input device is available")
             }
-            NSLog("Nuvi/audio: input=system default (id=\(device))")
+            NuviLog.write("Nuvi/audio: input=system default (id=\(device))")
             return (device, nil)
         case .systemAudio, .app:
             throw SystemAudioTap.unavailable("no input device")
         case let .device(uid):
             if let device = AudioInputDevice.deviceID(forUID: uid) {
-                NSLog("Nuvi/audio: input=pinned uid=\(uid) (id=\(device))")
+                NuviLog.write("Nuvi/audio: input=pinned (id=\(device))")
                 return (device, uid)
             }
-            NSLog("Nuvi/audio: selected input device unavailable; refusing substitution")
+            NuviLog.write("Nuvi/audio: selected input device unavailable; refusing substitution")
             let detail = "The selected input device UID \(uid) is unavailable"
             if configuration.duckOtherAudio {
                 throw AudioCaptureError.nativeDuckingUnavailable(

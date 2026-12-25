@@ -12,6 +12,14 @@ final class VocabularyStoreTests: XCTestCase {
         XCTAssertEqual(store.apply(to: "caño no cambia"), "caño no cambia")
     }
 
+    func testQuittingRightAfterAnEditKeepsIt() {
+        let store = VocabularyStore(), before = store.rules
+        defer { store.rules = before; store.flushPendingSave() }
+        store.rules = [VocabularyRule(from: "last", to: "edit")]
+        store.flushPendingSave()
+        XCTAssertEqual(VocabularyStore().rules.map(\.to), ["edit"])
+    }
+
     func testApplyEscapesReplacementTemplate() {
         let store = VocabularyStore()
         store.rules = [VocabularyRule(from: "precio", to: "$10")]

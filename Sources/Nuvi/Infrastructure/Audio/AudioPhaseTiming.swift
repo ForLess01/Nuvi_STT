@@ -11,7 +11,7 @@ internal struct AudioPhaseTiming {
         self.phase = phase
         self.owner = owner
         started = DispatchTime.now().uptimeNanoseconds
-        NSLog("Nuvi/timing: phase=%@ owner=%@ started_ns=%llu", phase, owner, started)
+        NuviLog.write("Nuvi/timing: phase=\(phase) owner=\(owner) started_ns=\(started)")
     }
 
     func finish() {
@@ -21,8 +21,7 @@ internal struct AudioPhaseTiming {
     static func record(_ phase: String, owner: String, since started: UInt64) {
         let ended = DispatchTime.now().uptimeNanoseconds
         let elapsed = Double(ended - started) / 1_000_000
-        NSLog("Nuvi/timing: phase=%@ owner=%@ ended_ns=%llu elapsed_ms=%.3f",
-              phase, owner, ended, elapsed)
+        NuviLog.write("Nuvi/timing: phase=\(phase) owner=\(owner) ended_ns=\(ended) elapsed_ms=\(String(format: "%.3f", elapsed))")
     }
 
     static func measure<T>(_ phase: String, owner: String, _ operation: () throws -> T) rethrows -> T {

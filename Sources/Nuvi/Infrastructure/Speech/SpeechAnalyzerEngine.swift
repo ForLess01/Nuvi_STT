@@ -42,10 +42,10 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
                     )
                     if let request = installationRequest {
                         let target = locale.identifier(.bcp47)
-                        NSLog("Nuvi/speech: installing speech asset for \(target)")
+                        NuviLog.write("Nuvi/speech: installing speech asset for \(target)")
                         try await request.downloadAndInstall()
                     } else {
-                        NSLog("Nuvi/speech: asset installation request unavailable")
+                        NuviLog.write("Nuvi/speech: asset installation request unavailable")
                     }
                 }
             )
@@ -87,7 +87,7 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
 
         // Match by exact BCP-47, falling back to language code (es-ES ≈ es-419).
         let supported = await preparationHooks.supportedLocales()
-        NSLog("Nuvi/speech: supportedLocales=\(supported.count), target=\(target)")
+        NuviLog.write("Nuvi/speech: supportedLocales=\(supported.count), target=\(target)")
         let isSupported = Self.localeMatches(locale, in: supported)
         guard isSupported else { throw TranscriptionError.unsupportedLocale(locale.identifier) }
 
@@ -97,11 +97,11 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
         do {
             try await preparationHooks.reserve(locale)
         } catch {
-            NSLog("Nuvi/speech: locale reservation failed (continuing): \(String(describing: error))")
+            NuviLog.write("Nuvi/speech: locale reservation failed (continuing): \(String(describing: error))")
         }
 
         let installed = await preparationHooks.installedLocales()
-        NSLog("Nuvi/speech: installedLocales=\(installed.count), target=\(target)")
+        NuviLog.write("Nuvi/speech: installedLocales=\(installed.count), target=\(target)")
         let isInstalled = Self.localeMatches(locale, in: installed)
         if !isInstalled {
             try await preparationHooks.installMissingAsset(locale)
@@ -109,12 +109,12 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
             // only the framework's installed-locale inventory can confirm it.
             let postInstallLocales = await preparationHooks.installedLocales()
             let confirmed = Self.localeMatches(locale, in: postInstallLocales)
-            NSLog("Nuvi/speech: asset postcondition target=\(target), installed=\(confirmed)")
+            NuviLog.write("Nuvi/speech: asset postcondition target=\(target), installed=\(confirmed)")
             guard confirmed else {
-                NSLog("Nuvi/speech: speech asset unavailable after installation attempt for \(target)")
+                NuviLog.write("Nuvi/speech: speech asset unavailable after installation attempt for \(target)")
                 throw TranscriptionError.assetUnavailable
             }
-            NSLog("Nuvi/speech: installed speech asset for \(target)")
+            NuviLog.write("Nuvi/speech: installed speech asset for \(target)")
         }
     }
 
@@ -128,9 +128,9 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
                     let analyzer = SpeechAnalyzer(modules: [transcriber])
                     let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
                     if let analyzerFormat {
-                        NSLog("Nuvi/speech: analyzer format sampleRate=\(analyzerFormat.sampleRate), channels=\(analyzerFormat.channelCount)")
+                        NuviLog.write("Nuvi/speech: analyzer format sampleRate=\(analyzerFormat.sampleRate), channels=\(analyzerFormat.channelCount)")
                     } else {
-                        NSLog("Nuvi/speech: analyzer format unavailable, using source format")
+                        NuviLog.write("Nuvi/speech: analyzer format unavailable, using source format")
                     }
 
                     let (inputStream, inputCont) = AsyncStream<AnalyzerInput>.makeStream(
@@ -190,12 +190,12 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
                     try await analyzerTask.value
 
                     if !emittedResult && !audioSeen.value {
-                        NSLog("Nuvi/speech: no audio reached the analyzer")
+                        NuviLog.write("Nuvi/speech: no audio reached the analyzer")
                         continuation.finish(throwing: NuviError.noAudioReceived)
                         return
                     }
                     if !emittedResult {
-                        NSLog("Nuvi/speech: transcriber finished without results (silence)")
+                        NuviLog.write("Nuvi/speech: transcriber finished without results (silence)")
                     }
                     continuation.finish()
                 } catch {

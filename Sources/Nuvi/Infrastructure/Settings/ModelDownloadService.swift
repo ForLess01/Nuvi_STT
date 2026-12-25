@@ -223,14 +223,14 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     
     public func loadCatalog() {
         guard let url = Self.catalogURL() else {
-            NSLog("Nuvi: ModelsCatalog.json not found in any known location")
+            NuviLog.write("Nuvi: ModelsCatalog.json not found in any known location")
             return
         }
         do {
             let data = try Data(contentsOf: url)
             self.catalog = try JSONDecoder().decode([AppModel].self, from: data)
         } catch {
-            NSLog("Nuvi: Failed to load models catalog: \(error.localizedDescription)")
+            NuviLog.write("Nuvi: Failed to load models catalog: \(error.localizedDescription)")
         }
     }
 
@@ -1154,7 +1154,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            NSLog("Nuvi: Local Whisper tokenizer reload failed for %@: %@", model.id, error.localizedDescription)
+            NuviLog.write("Nuvi: Local Whisper tokenizer reload failed for \(model.id): \(error.localizedDescription)")
             return nil
         }
 

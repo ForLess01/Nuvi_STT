@@ -210,8 +210,7 @@ public final class HistoryStore: ObservableObject {
         report(failures.isEmpty ? nil : failures.joined(separator: "; "))
     }
 
-    /// Test seam for deterministic persistence assertions. Production never
-    /// needs to block on the utility queue.
+    /// Waits for the last save, before quitting.
     func flushPersistence() {
         persistenceQueue.sync {}
     }

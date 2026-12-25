@@ -73,6 +73,13 @@ public final class VocabularyStore: ObservableObject {
         return result
     }
 
+    /// Edits wait a moment to be saved together. Quitting must not lose the last one.
+    func flushPendingSave() {
+        pendingSave?.perform()
+        pendingSave?.cancel()
+        pendingSave = nil
+    }
+
     private func save() {
         pendingSave?.cancel()
         let rules = rules

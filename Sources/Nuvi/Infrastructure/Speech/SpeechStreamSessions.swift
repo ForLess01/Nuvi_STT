@@ -148,7 +148,7 @@ enum SpeechStreamSessions {
                                 do { words = try await decodeTwice(segment, with: decode) } catch {
                                     try Task.checkCancellation()
                                     // The rest of a long recording is worth more than an error.
-                                    NSLog("Nuvi/speech: a segment could not be transcribed: \(error)")
+                                    NuviLog.write("Nuvi/speech: a segment could not be transcribed: \(error)")
                                     failure = error
                                 }
                                 if full != nil {

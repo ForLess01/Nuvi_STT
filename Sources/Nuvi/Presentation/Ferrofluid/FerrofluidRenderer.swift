@@ -76,7 +76,7 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
         do {
             try buildPipeline(view: mtkView)
         } catch {
-            NSLog("Nuvi: failed to build ferrofluid pipeline: \(error)")
+            NuviLog.write("Nuvi: failed to build ferrofluid pipeline: \(error)")
             return nil
         }
     }

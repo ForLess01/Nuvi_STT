@@ -151,6 +151,13 @@ public final class ModesStore: ObservableObject {
         activeModeID = modes[(index + 1) % modes.count].id
     }
 
+    /// Edits wait a moment to be saved together. Quitting must not lose the last one.
+    func flushPendingSave() {
+        pendingModesSave?.perform()
+        pendingModesSave?.cancel()
+        pendingModesSave = nil
+    }
+
     private func save() {
         pendingModesSave?.cancel()
         let modes = modes
