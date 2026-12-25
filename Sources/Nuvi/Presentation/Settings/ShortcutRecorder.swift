@@ -62,7 +62,7 @@ final class ShortcutRecording: ObservableObject {
 /// A "Record shortcut" control.
 struct ShortcutRecorder: View {
     let combo: KeyCombo?
-    var placeholder: String = "Record shortcut"
+    var placeholder: String = tr("Record shortcut", "Grabar atajo")
     var allowsClear: Bool = false
     let onChange: (KeyCombo?) -> Void
 
@@ -92,7 +92,7 @@ struct ShortcutRecorder: View {
 
     private var buttonText: String {
         if recording.active {
-            return recording.preview.isEmpty ? "Press keys…" : recording.preview
+            return recording.preview.isEmpty ? tr("Press keys…", "Pulsa las teclas…") : recording.preview
         }
         return combo?.displayString ?? placeholder
     }

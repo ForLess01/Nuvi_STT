@@ -74,7 +74,8 @@ shows the earlier status presentation; current UI details may differ.
 | **⌥⇧K** | Cycle mode |
 | **Esc** | Cancel recording |
 
-Shortcuts are customizable in **Settings → Configuration → Keyboard Shortcuts**.
+Shortcuts are customizable in **Settings → Configuration → Keyboard Shortcuts**. Use
+a key with ⌘, ⌥ or ⌃, a function key, or modifiers alone such as `fn`.
 The interface supports English and Spanish.
 
 <details>

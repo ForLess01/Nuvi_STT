@@ -61,6 +61,22 @@ public struct KeyCombo: Codable, Equatable, Sendable {
         return c
     }
 
+    /// Carbon knows nothing about `fn`, and takes a key without modifiers from every app.
+    /// Function and navigation keys report `fn` even when nobody holds it.
+    var canBeRegistered: Bool {
+        if isModifierOnly { return !cocoaModifiers.isEmpty }
+        let isFunctionKey = Self.functionKeys.contains(keyCode)
+        if cocoaModifiers.contains(.function), !isFunctionKey, !Self.navigationKeys.contains(keyCode) { return false }
+        return isFunctionKey || !cocoaModifiers.isDisjoint(with: [.command, .option, .control])
+    }
+
+    /// F1 to F20.
+    private static let functionKeys: Set<UInt32> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90
+    ]
+    /// Arrows, Home, End, Page Up, Page Down, forward delete and Help.
+    private static let navigationKeys: Set<UInt32> = [123, 124, 125, 126, 115, 119, 116, 121, 117, 114]
+
     /// Individual keycaps for rendering, e.g. ["⌥", "⇧", "K"] or ["fn"].
     public var keyCaps: [String] {
         let f = cocoaModifiers
@@ -90,7 +106,8 @@ public struct KeyCombo: Codable, Equatable, Sendable {
     private static let specialKeys: [UInt16: String] = [
         49: "Space", 36: "↩", 48: "⇥", 51: "⌫", 53: "esc",
         123: "←", 124: "→", 125: "↓", 126: "↑",
-        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6"
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+        98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12"
     ]
 
     private static func label(for event: NSEvent) -> String {

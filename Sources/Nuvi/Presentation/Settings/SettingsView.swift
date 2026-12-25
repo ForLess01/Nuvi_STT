@@ -434,9 +434,7 @@ private struct ConfigurationPanel: View {
                 }
                 if let issue = shortcuts.issue {
                     RowDivider()
-                    Text(issue == .conflict
-                         ? tr("This shortcut is already assigned to another action. Your previous shortcut was kept.", "Este atajo ya está asignado a otra acción. Se conservó el atajo anterior.")
-                         : tr("A shortcut could not be activated. Check Accessibility permission or choose a different shortcut.", "No se pudo activar un atajo. Revisa el permiso de Accesibilidad o elige otro atajo."))
+                    Text(shortcutIssueText(issue))
                         .font(.caption)
                         .foregroundStyle(.red)
                         .padding(12)
@@ -466,6 +464,17 @@ private struct ConfigurationPanel: View {
         selectedModelID = SettingsStore.shared.selectedModelID
         launchAtLoginStatus = SMAppService.mainApp.status
         launchAtLogin = (launchAtLoginStatus == .enabled)
+    }
+
+    private func shortcutIssueText(_ issue: ShortcutsStore.Issue) -> String {
+        switch issue {
+        case .conflict:
+            return tr("This shortcut is already assigned to another action. Your previous shortcut was kept.", "Este atajo ya está asignado a otra acción. Se conservó el atajo anterior.")
+        case .unsupported:
+            return tr("This shortcut would take a key you type with. Add ⌘, ⌥ or ⌃ (fn only works alone), or use a function key. Your previous shortcut was kept.", "Este atajo ocuparía una tecla con la que escribes. Agrega ⌘, ⌥ o ⌃ (fn solo funciona sola) o usa una tecla de función. Se conservó el atajo anterior.")
+        case .registrationFailed:
+            return tr("A shortcut could not be activated. Check Accessibility permission or choose a different shortcut.", "No se pudo activar un atajo. Revisa el permiso de Accesibilidad o elige otro atajo.")
+        }
     }
 
     private var languageSubtitle: String? {

@@ -7,7 +7,7 @@ public final class ShortcutsStore: ObservableObject {
     public static let shared = ShortcutsStore()
 
     public enum Action: CaseIterable { case toggle, cycleMode, pushToTalk }
-    public enum Issue: Equatable { case conflict, registrationFailed }
+    public enum Issue: Equatable { case conflict, unsupported, registrationFailed }
     @Published public private(set) var issue: Issue?
     /// Changes only after accepted edits, not when reporting registration errors.
     let changes = PassthroughSubject<Void, Never>()
@@ -63,6 +63,10 @@ public final class ShortcutsStore: ObservableObject {
             issue = .conflict
             return false
         }
+        guard combo?.canBeRegistered != false else {
+            issue = .unsupported
+            return false
+        }
         guard self.combo(for: action) != combo else { issue = registrationIssue; return true }
         objectWillChange.send()
         let key: String
@@ -88,6 +92,11 @@ public final class ShortcutsStore: ObservableObject {
 
     private static func load(_ key: String, defaults: UserDefaults) -> KeyCombo? {
         guard let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(KeyCombo.self, from: data)
+        guard let combo = try? JSONDecoder().decode(KeyCombo.self, from: data) else { return nil }
+        guard combo.canBeRegistered else {
+            NuviLog.write("Nuvi/hotkey: ignored a saved shortcut that would take a typing key")
+            return nil
+        }
+        return combo
     }
 }

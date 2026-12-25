@@ -111,6 +111,43 @@ final class HotkeyManagerTests: XCTestCase {
         hotkey.unregister()
         XCTAssertEqual(removed, 12)
     }
+    /// macOS registers no `fn`, so `fn` + K took the letter K in every app.
+    func testShortcutsThatWouldTakeATypingKeyAreRefused() throws {
+        func combo(_ key: UInt32, _ flags: NSEvent.ModifierFlags) -> KeyCombo {
+            KeyCombo(keyCode: key, cocoaModifiers: flags, keyLabel: "\(key)")
+        }
+        let name = "NuviTests.Shortcuts.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = ShortcutsStore(defaults: defaults)
+        let k: UInt32 = 40, f5: UInt32 = 96, left: UInt32 = 123
+        for refused in [combo(k, .function), combo(k, []), combo(k, .shift), combo(k, [.function, .command]), combo(left, .function)] {
+            XCTAssertFalse(store.update(.toggle, to: refused), refused.displayString)
+            XCTAssertEqual(store.toggle, .toggleDefault)
+            XCTAssertEqual(store.issue, .unsupported)
+            XCTAssertNil(defaults.data(forKey: "nuvi.sc.toggle"))
+        }
+        // Function and arrow keys carry `fn` by themselves.
+        for accepted in [combo(k, .command), combo(k, [.option, .control]), combo(f5, .function), combo(f5, []),
+                         combo(left, [.function, .command]), KeyCombo(modifierOnly: .function)] {
+            XCTAssertTrue(store.update(.toggle, to: accepted), accepted.displayString)
+            XCTAssertEqual(store.toggle, accepted)
+            XCTAssertNil(store.issue)
+        }
+    }
+
+    func testARefusedShortcutSavedByAnOlderVersionIsNotUsed() throws {
+        let name = "NuviTests.Shortcuts.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let saved = try JSONEncoder().encode(KeyCombo(keyCode: 40, cocoaModifiers: .function, keyLabel: "K"))
+        for key in ["nuvi.sc.toggle", "nuvi.sc.cycle", "nuvi.sc.ptt"] { defaults.set(saved, forKey: key) }
+        let store = ShortcutsStore(defaults: defaults)
+        XCTAssertEqual(store.toggle, .toggleDefault)
+        XCTAssertEqual(store.cycleMode, .cycleDefault)
+        XCTAssertNil(store.pushToTalk)
+    }
+
     func testCancelShortcutIsReservedWithoutChangingPersistence() {
         let name = "NuviTests.Shortcuts.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
