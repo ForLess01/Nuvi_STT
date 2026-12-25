@@ -89,6 +89,12 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.saveHistory) }
     }
 
+    /// How long the history may exist before all of it is deleted.
+    var historyRetention: HistoryRetention {
+        get { HistoryRetention(rawValue: defaults.string(forKey: Keys.historyRetention) ?? "") ?? .never }
+        set { defaults.set(newValue.rawValue, forKey: Keys.historyRetention) }
+    }
+
     public var soundEffects: Bool {
         get { defaults.object(forKey: Keys.soundEffects) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Keys.soundEffects) }
@@ -291,6 +297,7 @@ public final class SettingsStore: @unchecked Sendable {
         static let interfaceLanguage = "nuvi.interfaceLanguage"
         static let restoreClipboard = "nuvi.restoreClipboard"
         static let saveHistory = "nuvi.saveHistory"
+        static let historyRetention = "nuvi.historyRetention"
         static let engine = "nuvi.engine"
         static let soundEffects = "nuvi.soundEffects"
         static let showPill = "nuvi.showPill"

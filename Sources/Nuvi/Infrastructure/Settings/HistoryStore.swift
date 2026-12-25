@@ -22,6 +22,22 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Hashable {
     }
 }
 
+/// How often the whole history is deleted. It happens when its oldest text reaches the period,
+/// so nothing is ever kept for longer.
+enum HistoryRetention: String, CaseIterable {
+    case never, hour, day, week, month
+
+    var seconds: TimeInterval? {
+        switch self {
+        case .never: return nil
+        case .hour: return 3_600
+        case .day: return 86_400
+        case .week: return 7 * 86_400
+        case .month: return 30 * 86_400
+        }
+    }
+}
+
 /// Persists transcription history to JSON in Application Support. Capped so it
 /// never grows unbounded.
 @MainActor
@@ -29,10 +45,13 @@ public final class HistoryStore: ObservableObject {
     public static let shared = HistoryStore(
         persistenceURL: productionPersistenceURL(),
         legacyPersistenceURL: productionLegacyPersistenceURL(),
-        isHistoryEnabled: { SettingsStore.shared.saveHistory }
+        isHistoryEnabled: { SettingsStore.shared.saveHistory },
+        retention: { SettingsStore.shared.historyRetention }
     )
 
-    @Published public private(set) var entries: [HistoryEntry] = []
+    @Published public private(set) var entries: [HistoryEntry] = [] {
+        didSet { scheduleDeletion() }
+    }
 
     private let maxEntries = 500
     let persistenceURL: URL?
@@ -40,6 +59,9 @@ public final class HistoryStore: ObservableObject {
     @Published public private(set) var lastPersistenceError: String?
     private let isHistoryEnabled: () -> Bool
     private let fileManager: HistoryFileManager
+    private let retention: () -> HistoryRetention
+    private let now: () -> Date
+    private var pendingDeletion: DispatchWorkItem?
     private var persistenceGeneration = 0
     private var stateURL: URL? { persistenceURL?.appendingPathExtension("state") }
     private let persistenceQueue = DispatchQueue(label: "nuvi.history.persistence", qos: .utility)
@@ -47,22 +69,77 @@ public final class HistoryStore: ObservableObject {
     /// A nil URL is deliberately memory-only. Production uses `shared`, while
     /// tests and previews can construct an isolated store without ever touching
     /// the user's Application Support directory.
-    public init(
+    init(
         persistenceURL: URL? = nil,
         legacyPersistenceURL: URL? = nil,
         isHistoryEnabled: @escaping () -> Bool = { SettingsStore.shared.saveHistory },
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        retention: @escaping () -> HistoryRetention = { .never },
+        now: @escaping () -> Date = { Date() }
     ) {
         self.persistenceURL = persistenceURL
         self.legacyPersistenceURL = legacyPersistenceURL
         self.isHistoryEnabled = isHistoryEnabled
         self.fileManager = HistoryFileManager(fileManager)
+        self.retention = retention
+        self.now = now
         guard isHistoryEnabled() else {
             purgePersistedHistory()
             return
         }
         migrateIfNeeded()
         load()
+        applyRetention()
+    }
+
+    // MARK: Automatic deletion
+
+    /// The date of the oldest text. A file that cannot be read counts from its last change.
+    private var oldest: Date? {
+        if let first = entries.map(\.date).min() { return first }
+        return [persistenceURL, legacyPersistenceURL].compactMap { $0 }
+            .compactMap { try? fileManager.value.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
+            .min()
+    }
+
+    var nextDeletion: Date? {
+        guard !entries.isEmpty, let seconds = retention().seconds else { return nil }
+        return oldest?.addingTimeInterval(seconds)
+    }
+
+    func wouldDeleteNow(with retention: HistoryRetention) -> Bool {
+        guard let seconds = retention.seconds, let oldest else { return false }
+        // Also after a clock that was ahead: the text would outlive its period.
+        return abs(now().timeIntervalSince(oldest)) >= seconds
+    }
+
+    /// Deletes everything once the oldest text reaches the period.
+    @discardableResult
+    func deleteIfExpired() -> Bool {
+        guard wouldDeleteNow(with: retention()) else { return false }
+        NuviLog.write("Nuvi/history: the period ended, deleting everything")
+        purgePersistedHistory()
+        return true
+    }
+
+    /// At launch and when the user chooses another period.
+    func applyRetention() {
+        deleteIfExpired()
+        scheduleDeletion()
+    }
+
+    private func scheduleDeletion() {
+        pendingDeletion?.cancel()
+        pendingDeletion = nil
+        guard let seconds = retention().seconds, let oldest else { return }
+        // What could not be deleted is tried again in a while, not in a loop.
+        let wait = max(oldest.addingTimeInterval(seconds).timeIntervalSince(now()), lastPersistenceError == nil ? 0.1 : 300)
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.applyRetention() }
+        }
+        pendingDeletion = work
+        // The wall clock also runs while the Mac sleeps.
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + wait, execute: work)
     }
 
     private static func productionPersistenceURL() -> URL {
@@ -88,8 +165,8 @@ public final class HistoryStore: ObservableObject {
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        entries.insert(HistoryEntry(text: trimmed), at: 0)
-        if entries.count > maxEntries { entries.removeLast(entries.count - maxEntries) }
+        deleteIfExpired()
+        entries = Array(([HistoryEntry(text: trimmed, date: now())] + entries).prefix(maxEntries))
         save()
     }
 
@@ -144,7 +221,8 @@ public final class HistoryStore: ObservableObject {
         do {
             let known = Set(entries.map(\.id))
             let old = try? JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: legacyPersistenceURL))
-            if let old, old.allSatisfy({ known.contains($0.id) }) {
+            // With a period, the Trash would keep the text for longer than the user wants.
+            if retention() != .never || old?.allSatisfy({ known.contains($0.id) }) == true {
                 try fileManager.value.removeItem(at: legacyPersistenceURL)
             } else {
                 try fileManager.value.trashItem(at: legacyPersistenceURL, resultingItemURL: nil)
@@ -208,6 +286,7 @@ public final class HistoryStore: ObservableObject {
             return failures
         }
         report(failures.isEmpty ? nil : failures.joined(separator: "; "))
+        scheduleDeletion()
     }
 
     /// Waits for the last save, before quitting.

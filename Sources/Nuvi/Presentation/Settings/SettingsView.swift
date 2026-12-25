@@ -1222,6 +1222,8 @@ private struct HistoryPanel: View {
     @ObservedObject private var store = HistoryStore.shared
     @ObservedObject private var loc = LocalizationStore.shared
     @State private var query = ""
+    @State private var retention = SettingsStore.shared.historyRetention
+    @State private var periodToConfirm: HistoryRetention?
 
     private var filtered: [HistoryEntry] {
         guard !query.isEmpty else { return store.entries }
@@ -1239,6 +1241,26 @@ private struct HistoryPanel: View {
             }
             .padding(10)
             .background(NuviTheme.card, in: RoundedRectangle(cornerRadius: NuviTheme.cardRadius, style: .continuous))
+
+            Card {
+                SettingRow(title: tr("Delete everything automatically", "Borrar todo automáticamente"), subtitle: retentionDetail) {
+                    Picker("", selection: Binding(get: { retention }, set: choose)) {
+                        ForEach(HistoryRetention.allCases, id: \.self) { Text(Self.label($0)).tag($0) }
+                    }
+                    .settingPicker()
+                }
+            }
+            .alert(
+                tr("Delete the history now?", "¿Borrar el historial ahora?"),
+                isPresented: Binding(get: { periodToConfirm != nil }, set: { if !$0 { periodToConfirm = nil } }),
+                presenting: periodToConfirm
+            ) { period in
+                Button(tr("Delete all", "Borrar todo"), role: .destructive) { apply(period) }
+                Button(tr("Cancel", "Cancelar"), role: .cancel) {}
+            } message: { _ in
+                Text(tr("There is text older than that period, so the whole history will be deleted now. This cannot be undone.",
+                        "Hay texto más antiguo que ese plazo, así que se borrará ahora todo el historial. No se puede deshacer."))
+            }
 
             if let error = store.lastPersistenceError {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1264,6 +1286,37 @@ private struct HistoryPanel: View {
                 }
             }
         }
+    }
+
+    private static func label(_ retention: HistoryRetention) -> String {
+        switch retention {
+        case .never: return tr("Never", "Nunca")
+        case .hour: return tr("Every hour", "Cada hora")
+        case .day: return tr("Every 24 hours", "Cada 24 horas")
+        case .week: return tr("Every 7 days", "Cada 7 días")
+        case .month: return tr("Every 30 days", "Cada 30 días")
+        }
+    }
+
+    private var retentionDetail: String {
+        if retention == .never {
+            return tr("The text stays until you delete it", "El texto se queda hasta que lo borres")
+        }
+        guard let date = store.nextDeletion else {
+            return tr("The time starts with your next dictation", "El tiempo empieza con tu próximo dictado")
+        }
+        let when = date.formatted(.dateTime.day().month().hour().minute().locale(Locale(identifier: loc.language.rawValue)))
+        return tr("All of it will be deleted on \(when)", "Se borrará completo el \(when)")
+    }
+
+    private func choose(_ period: HistoryRetention) {
+        if store.wouldDeleteNow(with: period), !store.entries.isEmpty { periodToConfirm = period } else { apply(period) }
+    }
+
+    private func apply(_ period: HistoryRetention) {
+        retention = period
+        SettingsStore.shared.historyRetention = period
+        store.applyRetention()
     }
 
     private func entryRow(_ entry: HistoryEntry) -> some View {
