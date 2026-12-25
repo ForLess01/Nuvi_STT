@@ -56,10 +56,19 @@ private struct DictationPage: View {
         liveRow
         section(copy.mode, detail: copy.cycleHint(model.shortcuts.cycleMode.displayString)) {
             if modes.modes.count > Self.visibleModes {
-                ScrollView { modeRows }.frame(height: 36 * CGFloat(Self.visibleModes))
+                ScrollView { modeRows }.frame(height: 42 * CGFloat(Self.visibleModes))
             } else {
                 modeRows
             }
+            Button { model.openModes() } label: {
+                HStack(spacing: 8) {
+                    NuviBadge { Image(systemName: "plus") }
+                    Text(copy.newMode)
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(HighlightButtonStyle())
+            .help(copy.newModeDetail)
         }
         section(copy.recentTranscriptions) { recentRows }
     }
@@ -104,15 +113,23 @@ private struct DictationPage: View {
                 Button { model.select(mode) } label: {
                     HStack(spacing: 8) {
                         NuviBadge { Text(mode.name.prefix(1).uppercased()) }
-                        Text(mode.name).lineLimit(1).truncationMode(.tail)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(mode.name).lineLimit(1).truncationMode(.tail)
+                            Text(mode.summary(in: copy.language))
+                                .font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.tail)
+                        }
                         Spacer(minLength: 0)
                         if let icon = Self.appIcon(mode.autoActivateBundleID) {
                             Image(nsImage: icon).resizable().interpolation(.high).frame(width: 20, height: 20)
                         }
+                        if isActive {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                        }
                     }
                 }
                 .buttonStyle(HighlightButtonStyle(isOn: isActive))
-                .accessibilityLabel(mode.name)
+                .accessibilityLabel("\(mode.name), \(mode.summary(in: copy.language))")
                 .accessibilityAddTraits(isActive ? .isSelected : [])
             }
         }

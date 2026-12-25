@@ -29,9 +29,15 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
 }
 
+/// Which section Settings shows. The menu can open it in one of them.
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    @Published var section: SettingsSection = .configuration
+}
+
 struct SettingsView: View {
     @ObservedObject var updates: AppUpdateService
-    @State var selection: SettingsSection = .configuration
+    @ObservedObject var navigation: SettingsNavigation
     @ObservedObject private var loc = LocalizationStore.shared
 
     private func sectionName(_ s: SettingsSection) -> String {
@@ -52,8 +58,8 @@ struct SettingsView: View {
             // Not a List: its selection takes the system accent, usually blue.
             VStack(spacing: 2) {
                 ForEach(SettingsSection.allCases) { section in
-                    SidebarRow(title: sectionName(section), symbol: section.icon, isSelected: section == selection) {
-                        selection = section
+                    SidebarRow(title: sectionName(section), symbol: section.icon, isSelected: section == navigation.section) {
+                        navigation.section = section
                     }
                 }
                 Spacer(minLength: 0)
@@ -67,7 +73,7 @@ struct SettingsView: View {
             .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(210)
         } detail: {
-            if selection == .models {
+            if navigation.section == .models {
                 ModelsLibraryView()
                     .background(NuviTheme.background)
             } else {
@@ -85,17 +91,17 @@ struct SettingsView: View {
 
     private func moveSelection(_ direction: MoveCommandDirection) {
         let sections = SettingsSection.allCases
-        guard let index = sections.firstIndex(of: selection) else { return }
+        guard let index = sections.firstIndex(of: navigation.section) else { return }
         switch direction {
-        case .up: selection = sections[max(0, index - 1)]
-        case .down: selection = sections[min(sections.count - 1, index + 1)]
+        case .up: navigation.section = sections[max(0, index - 1)]
+        case .down: navigation.section = sections[min(sections.count - 1, index + 1)]
         default: break
         }
     }
 
     @ViewBuilder
     private var detail: some View {
-        switch selection {
+        switch navigation.section {
         case .home: HomePanel(updates: updates)
         case .configuration: ConfigurationPanel(updates: updates)
         case .appearance: AppearancePanel()
@@ -1079,19 +1085,20 @@ private struct SoundPresetRow: View {
 
 private struct ModesPanel: View {
     @ObservedObject private var store = ModesStore.shared
+    @ObservedObject private var shortcuts = ShortcutsStore.shared
     @ObservedObject private var loc = LocalizationStore.shared
     @StateObject private var appStore = RunningAppsStore()
 
     var body: some View {
         PanelScaffold(title: tr("Modes", "Modos")) {
-            Text(tr("Context profiles applied after transcription. Cycle the active mode anywhere with ⌥⇧K, or bind a mode to an app so it activates automatically.",
-                    "Perfiles de contexto aplicados después de transcribir. Cambia el modo activo desde cualquier lugar con ⌥⇧K, o asocia un modo a una app para que se active automáticamente."))
+            Text(tr("Context profiles applied after transcription. Pick the active one here or in the menu bar, cycle it anywhere with \(shortcuts.cycleMode.displayString), or bind a mode to an app so it activates automatically.",
+                    "Perfiles de contexto aplicados después de transcribir. Elige el activo aquí o en la barra de menú, cámbialo desde cualquier lugar con \(shortcuts.cycleMode.displayString), o asocia un modo a una app para que se active automáticamente."))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
 
             SectionHeader(text: tr("Active mode", "Modo activo"))
             Card {
-                SettingRow(title: tr("Active", "Activo")) {
+                SettingRow(title: tr("Active", "Activo"), subtitle: store.activeMode.summary(in: loc.language)) {
                     Picker("", selection: $store.activeModeID) {
                         ForEach(store.modes) { Text($0.name).tag($0.id) }
                     }
@@ -1107,8 +1114,16 @@ private struct ModesPanel: View {
                            onDelete: { store.delete(mode) })
             }
 
-            Button { store.add() } label: { Label(tr("Add mode", "Agregar modo"), systemImage: "plus") }
-                .buttonStyle(.bordered)
+            Menu {
+                Button(tr("Empty mode", "Modo vacío")) { store.add() }
+                Divider()
+                ForEach(Mode.starters(in: loc.language).dropFirst()) { starter in
+                    Button("\(starter.name): \(starter.summary(in: loc.language))") { store.add(starter) }
+                }
+            } label: {
+                Label(tr("Add mode", "Agregar modo"), systemImage: "plus")
+            }
+            .fixedSize()
         }
         .onAppear { appStore.refresh() }
     }
@@ -1135,9 +1150,15 @@ private struct ModeEditor: View {
                 RowDivider()
                 SettingRow(title: tr("Formatting", "Formato")) {
                     Picker("", selection: $mode.formatting) {
-                        ForEach(TextFormatting.allCases, id: \.self) { Text($0.label).tag($0) }
+                        ForEach(TextFormatting.allCases, id: \.self) { Text($0.label(in: loc.language)).tag($0) }
                     }
                     .settingPicker()
+                }
+
+                RowDivider()
+                SettingRow(title: tr("Remove the final period", "Quitar el punto final"),
+                           subtitle: tr("As people write in a chat", "Como se escribe en un chat")) {
+                    Toggle("", isOn: $mode.dropsFinalPeriod).labelsHidden()
                 }
 
                 RowDivider()

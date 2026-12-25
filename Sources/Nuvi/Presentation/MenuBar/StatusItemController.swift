@@ -65,6 +65,8 @@ struct StatusMenuCopy: Equatable {
     var dictation: String { text("Dictation", "Dictado") }
     var liveHint: String { text("Types while it listens", "Escribe mientras escucha") }
     var mode: String { text("Mode", "Modo") }
+    var newMode: String { text("New mode…", "Modo nuevo…") }
+    var newModeDetail: String { text("Create and edit modes in Settings", "Crea y edita modos en Configuración") }
     var recentTranscriptions: String { text("Recent Transcriptions", "Transcripciones recientes") }
     var translation: String { text("Translation (Beta)", "Traducción (Beta)") }
     var translationDetail: String {
@@ -275,6 +277,7 @@ final class StatusItemController: NSObject {
 
     var onToggle: (() -> Void)?
     var onOpenSettings: (() -> Void)?
+    var onOpenModes: (() -> Void)?
     var onQuit: (() -> Void)?
 
     override init() {
@@ -290,6 +293,7 @@ final class StatusItemController: NSObject {
         super.init()
         model.onToggleDictation = { [weak self] in self?.toggleDictation() }
         model.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        model.onOpenModes = { [weak self] in self?.onOpenModes?() }
         model.onQuit = { [weak self] in self?.onQuit?() }
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopup(_:))

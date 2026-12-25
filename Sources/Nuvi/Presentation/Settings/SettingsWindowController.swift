@@ -8,19 +8,22 @@ import SwiftUI
 final class SettingsWindowController {
     private var window: NSWindow?
     private let updates: AppUpdateService
+    private let navigation = SettingsNavigation()
 
     init(updates: AppUpdateService) {
         self.updates = updates
     }
 
-    func show() {
+    /// Opens where the user left it, or in the given section.
+    func show(_ section: SettingsSection? = nil) {
+        if let section { navigation.section = section }
         if let window {
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
             return
         }
 
-        let hosting = NSHostingController(rootView: SettingsView(updates: updates))
+        let hosting = NSHostingController(rootView: SettingsView(updates: updates, navigation: navigation))
         let window = NSWindow(contentViewController: hosting)
         window.title = "Nuvi Settings"
         // The sidebar's glass runs the full height of the window, under the buttons.

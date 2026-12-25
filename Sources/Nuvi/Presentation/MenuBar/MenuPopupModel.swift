@@ -21,6 +21,7 @@ final class MenuPopupModel: ObservableObject {
     var onClose: (() -> Void)?
     var onToggleDictation: (() -> Void)?
     var onOpenSettings: (() -> Void)?
+    var onOpenModes: (() -> Void)?
     var onQuit: (() -> Void)?
 
     init(
@@ -145,6 +146,11 @@ final class MenuPopupModel: ObservableObject {
     func openSettings() {
         onClose?()
         onOpenSettings?()
+    }
+
+    func openModes() {
+        onClose?()
+        onOpenModes?()
     }
 
     func quit() { onQuit?() }

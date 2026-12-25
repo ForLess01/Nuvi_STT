@@ -45,6 +45,27 @@ final class MenuPopupTests: XCTestCase {
         XCTAssertEqual(events, ["close", "settings"])
     }
 
+    func testNewModeOpensItsSettingsSection() {
+        let model = makeModel()
+        var events: [String] = []
+        model.onClose = { events.append("close") }
+        model.onOpenSettings = { events.append("settings") }
+        model.onOpenModes = { events.append("modes") }
+
+        model.openModes()
+
+        XCTAssertEqual(events, ["close", "modes"])
+    }
+
+    func testPickingAModeInThePopupActivatesIt() {
+        let model = makeModel()
+        XCTAssertGreaterThan(model.modes.modes.count, 1, "There is something to choose from")
+        for mode in model.modes.modes.reversed() {
+            model.select(mode)
+            XCTAssertEqual(model.modes.activeMode, mode)
+        }
+    }
+
     func testOnlyRunningStatesCountAsAnActiveSession() {
         for state in [DictationState.preparing, .listening, .transcribing] {
             XCTAssertTrue(MenuPopupModel.isSessionActive(state), "\(state)")
@@ -204,7 +225,7 @@ final class MenuPopupTests: XCTestCase {
         MenuPopupModel(
             settings: settings,
             history: history ?? HistoryStore(isHistoryEnabled: { true }),
-            modes: ModesStore(),
+            modes: ModesStore(defaults: UserDefaults(suiteName: suiteName)!),
             shortcuts: ShortcutsStore(defaults: UserDefaults(suiteName: suiteName)!),
             confirmLive: { [unowned self] in
                 confirmations += 1

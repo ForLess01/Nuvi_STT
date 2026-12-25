@@ -91,6 +91,7 @@ final class AppEnvironment {
 
         statusItem.onToggle = { [weak self] in self?.controller.toggle() }
         statusItem.onOpenSettings = { [weak self] in self?.settingsWindow.show() }
+        statusItem.onOpenModes = { [weak self] in self?.settingsWindow.show(.modes) }
         statusItem.onQuit = { NSApp.terminate(nil) }
 
         let manager = HotkeyManager(controller: controller)

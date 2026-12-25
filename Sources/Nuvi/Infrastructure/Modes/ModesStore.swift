@@ -8,12 +8,13 @@ public enum TextFormatting: String, Codable, CaseIterable, Sendable {
     case lowercase
     case uppercase
 
-    public var label: String {
+    func label(in language: AppLanguage) -> String {
+        let spanish = language == .spanish
         switch self {
-        case .none: return "As-is"
-        case .sentenceCase: return "Sentence case"
-        case .lowercase: return "lowercase"
-        case .uppercase: return "UPPERCASE"
+        case .none: return spanish ? "Sin cambios" : "As-is"
+        case .sentenceCase: return spanish ? "Mayúscula inicial" : "Sentence case"
+        case .lowercase: return spanish ? "minúsculas" : "lowercase"
+        case .uppercase: return spanish ? "MAYÚSCULAS" : "UPPERCASE"
         }
     }
 }
@@ -29,6 +30,8 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
     public var suffix: String
     public var useVocabulary: Bool
     public var autoActivateBundleID: String?
+    /// Takes the period off the end, as people write in a chat.
+    public var dropsFinalPeriod: Bool
 
     public init(id: UUID = UUID(),
                 name: String = "New mode",
@@ -36,7 +39,8 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
                 prefix: String = "",
                 suffix: String = "",
                 useVocabulary: Bool = true,
-                autoActivateBundleID: String? = nil) {
+                autoActivateBundleID: String? = nil,
+                dropsFinalPeriod: Bool = false) {
         self.id = id
         self.name = name
         self.formatting = formatting
@@ -44,9 +48,55 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         self.suffix = suffix
         self.useVocabulary = useVocabulary
         self.autoActivateBundleID = autoActivateBundleID
+        self.dropsFinalPeriod = dropsFinalPeriod
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        formatting = try values.decode(TextFormatting.self, forKey: .formatting)
+        prefix = try values.decode(String.self, forKey: .prefix)
+        suffix = try values.decode(String.self, forKey: .suffix)
+        useVocabulary = try values.decode(Bool.self, forKey: .useVocabulary)
+        autoActivateBundleID = try values.decodeIfPresent(String.self, forKey: .autoActivateBundleID)
+        // Versions before 2.5.1 did not save it.
+        dropsFinalPeriod = try values.decodeIfPresent(Bool.self, forKey: .dropsFinalPeriod) ?? false
     }
 
     public static let `default` = Mode(name: "Default")
+
+    /// What Nuvi brings to choose from. The first one leaves the text as it was said.
+    static func starters(in language: AppLanguage) -> [Mode] {
+        func name(_ en: String, _ es: String) -> String { language == .spanish ? es : en }
+        return [
+            Mode(name: name("Default", "Predeterminado")),
+            Mode(name: name("Message", "Mensaje"), dropsFinalPeriod: true),
+            Mode(name: name("Search", "Búsqueda"), formatting: .lowercase, dropsFinalPeriod: true),
+            Mode(name: name("List item", "Elemento de lista"), prefix: "- "),
+            Mode(name: name("Uppercase", "Mayúsculas"), formatting: .uppercase)
+        ]
+    }
+
+    /// What the mode does to the text, for the menu.
+    func summary(in language: AppLanguage) -> String {
+        func text(_ en: String, _ es: String) -> String { language == .spanish ? es : en }
+        func shown(_ affix: String) -> String {
+            let visible = affix.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !visible.isEmpty { return "“\(visible)”" }
+            return affix.contains(where: \.isNewline) ? text("a new line", "un salto de línea") : text("a space", "un espacio")
+        }
+        var parts: [String] = []
+        if formatting != .none { parts.append(formatting.label(in: language)) }
+        if dropsFinalPeriod { parts.append(text("no final period", "sin punto final")) }
+        if !prefix.isEmpty { parts.append(text("starts with ", "empieza con ") + shown(prefix)) }
+        if !suffix.isEmpty { parts.append(text("ends with ", "termina con ") + shown(suffix)) }
+        if !useVocabulary { parts.append(text("no vocabulary", "sin vocabulario")) }
+        guard let first = parts.first else { return text("As you say it", "Tal como lo dices") }
+        // "lowercase" is written the way it leaves the text.
+        parts[0] = formatting == .none ? first.prefix(1).uppercased() + first.dropFirst() : first
+        return parts.joined(separator: ", ")
+    }
 
     /// Run the transcript through this mode's pipeline.
     @MainActor
@@ -60,6 +110,8 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         case .uppercase: result = result.uppercased()
         case .sentenceCase: result = Self.sentenceCased(result)
         }
+
+        if dropsFinalPeriod, result.count > 1, result.hasSuffix("."), !result.hasSuffix("..") { result.removeLast() }
 
         return prefix + result + suffix
     }
@@ -92,18 +144,27 @@ public final class ModesStore: ObservableObject {
 
     private let modesKey = "nuvi.modes"
     private let activeKey = "nuvi.activeMode"
+    private let defaults: UserDefaults
     private var pendingModesSave: DispatchWorkItem?
 
-    public init() {
-        let defaults = UserDefaults.standard
-
-        let loadedModes: [Mode]
+    init(defaults: UserDefaults = .standard, language: AppLanguage = LocalizationStore.currentLanguage()) {
+        self.defaults = defaults
+        var loadedModes: [Mode]
         if let data = defaults.data(forKey: "nuvi.modes"),
            let decoded = try? JSONDecoder().decode([Mode].self, from: data),
            !decoded.isEmpty {
             loadedModes = decoded
         } else {
             loadedModes = [.default]
+        }
+
+        // Once, and only to somebody who never made or changed a mode.
+        let addsStarters = !defaults.bool(forKey: "nuvi.modes.starters")
+            && loadedModes == [Mode(id: loadedModes[0].id, name: Mode.default.name)]
+        if addsStarters {
+            var starters = Mode.starters(in: language)
+            starters[0].id = loadedModes[0].id
+            loadedModes = starters
         }
 
         let active: UUID
@@ -117,6 +178,12 @@ public final class ModesStore: ObservableObject {
 
         self.modes = loadedModes
         self.activeModeID = active
+        if addsStarters {
+            save()
+            flushPendingSave()
+            saveActive()
+        }
+        defaults.set(true, forKey: "nuvi.modes.starters")
     }
 
     public var activeMode: Mode {
@@ -133,8 +200,9 @@ public final class ModesStore: ObservableObject {
         return activeMode
     }
 
-    public func add() {
-        let mode = Mode()
+    func add(_ mode: Mode = Mode(name: tr("New mode", "Modo nuevo"))) {
+        var mode = mode
+        mode.id = UUID()
         modes.append(mode)
         activeModeID = mode.id
     }
@@ -162,9 +230,10 @@ public final class ModesStore: ObservableObject {
         pendingModesSave?.cancel()
         let modes = modes
         let modesKey = modesKey
+        let defaults = defaults
         let work = DispatchWorkItem {
             if let data = try? JSONEncoder().encode(modes) {
-                UserDefaults.standard.set(data, forKey: modesKey)
+                defaults.set(data, forKey: modesKey)
             }
         }
         pendingModesSave = work
@@ -172,6 +241,6 @@ public final class ModesStore: ObservableObject {
     }
 
     private func saveActive() {
-        UserDefaults.standard.set(activeModeID.uuidString, forKey: activeKey)
+        defaults.set(activeModeID.uuidString, forKey: activeKey)
     }
 }
