@@ -75,7 +75,7 @@ shows the earlier status presentation; current UI details may differ.
 | **Esc** | Cancel recording |
 
 Shortcuts are customizable in **Settings → Configuration → Keyboard Shortcuts**. Use
-a key with ⌘, ⌥ or ⌃, a function key, or modifiers alone such as `fn`.
+a key with ⌘, ⌥ or ⌃, a function or page key, or modifiers alone such as `fn`.
 The interface supports English and Spanish.
 
 <details>

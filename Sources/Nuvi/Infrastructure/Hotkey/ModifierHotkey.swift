@@ -82,9 +82,14 @@ public final class ModifierHotkey {
         add(.flagsChanged) { [weak self] in self?.handleFlags($0) }
         add(.keyDown) { [weak self] _ in self?.handleKeyDownOrSystemDefined() }
         add(.systemDefined) { [weak self] event in
-            // Mouse clicks arrive here too, and they must not cut a dictation short.
-            guard event.subtype.rawValue == Self.mediaKeySubtype else { return }
-            self?.handleKeyDownOrSystemDefined()
+            guard let self else { return }
+            if event.subtype.rawValue == Self.mediaKeySubtype {
+                self.handleKeyDownOrSystemDefined()
+            } else if self.mask != .function {
+                // Mouse clicks arrive here too. They must not cut a dictation short,
+                // but ⌘-click and the like must not start one.
+                self.cancelPending()
+            }
         }
         guard monitors.count == 6 else {
             unregister()

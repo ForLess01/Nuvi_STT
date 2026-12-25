@@ -7,11 +7,14 @@ public final class ShortcutsStore: ObservableObject {
     public static let shared = ShortcutsStore()
 
     public enum Action: CaseIterable { case toggle, cycleMode, pushToTalk }
-    public enum Issue: Equatable { case conflict, unsupported, registrationFailed }
+    public enum Issue: Equatable { case conflict, unsupported, savedShortcutIgnored, registrationFailed }
     @Published public private(set) var issue: Issue?
     /// Changes only after accepted edits, not when reporting registration errors.
     let changes = PassthroughSubject<Void, Never>()
     private var registrationIssue: Issue?
+    /// Actions whose saved shortcut is not used, until another one is chosen.
+    private var ignored: Set<Action> = []
+    private var standingIssue: Issue? { registrationIssue ?? (ignored.isEmpty ? nil : .savedShortcutIgnored) }
     private let defaults: UserDefaults
     private var storedToggle: KeyCombo
     private var storedCycle: KeyCombo
@@ -32,9 +35,26 @@ public final class ShortcutsStore: ObservableObject {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        storedToggle = Self.load("nuvi.sc.toggle", defaults: defaults) ?? .toggleDefault
-        storedCycle = Self.load("nuvi.sc.cycle", defaults: defaults) ?? .cycleDefault
-        storedPTT = Self.load("nuvi.sc.ptt", defaults: defaults)
+        var saved: [Action: KeyCombo] = [:]
+        for action in Action.allCases {
+            guard let data = defaults.data(forKey: Self.key(for: action)),
+                  let combo = try? JSONDecoder().decode(KeyCombo.self, from: data) else { continue }
+            if combo.canBeRegistered { saved[action] = combo } else { ignored.insert(action) }
+        }
+        storedToggle = saved[.toggle] ?? .toggleDefault
+        storedCycle = saved[.cycleMode] ?? .cycleDefault
+        storedPTT = saved[.pushToTalk]
+        guard !ignored.isEmpty else { return }
+        issue = .savedShortcutIgnored
+        NuviLog.write("Nuvi/hotkey: ignored \(ignored.count) saved shortcuts that would take a typing key")
+    }
+
+    private static func key(for action: Action) -> String {
+        switch action {
+        case .toggle: return "nuvi.sc.toggle"
+        case .cycleMode: return "nuvi.sc.cycle"
+        case .pushToTalk: return "nuvi.sc.ptt"
+        }
     }
 
     func combo(for action: Action) -> KeyCombo? {
@@ -67,36 +87,28 @@ public final class ShortcutsStore: ObservableObject {
             issue = .unsupported
             return false
         }
-        guard self.combo(for: action) != combo else { issue = registrationIssue; return true }
+        // Choosing the default in place of an ignored one replaces what is saved.
+        let replacesIgnored = ignored.remove(action) != nil
+        guard replacesIgnored || self.combo(for: action) != combo else { issue = standingIssue; return true }
         objectWillChange.send()
-        let key: String
+        let key = Self.key(for: action)
         switch action {
-        case .toggle: storedToggle = combo!; key = "nuvi.sc.toggle"
-        case .cycleMode: storedCycle = combo!; key = "nuvi.sc.cycle"
-        case .pushToTalk: storedPTT = combo; key = "nuvi.sc.ptt"
+        case .toggle: storedToggle = combo!
+        case .cycleMode: storedCycle = combo!
+        case .pushToTalk: storedPTT = combo
         }
         if let combo, let data = try? JSONEncoder().encode(combo) {
             defaults.set(data, forKey: key)
         } else {
             defaults.removeObject(forKey: key)
         }
-        issue = registrationIssue
+        issue = standingIssue
         changes.send()
         return true
     }
 
     func reportRegistrationIssue(_ issue: Issue?) {
         registrationIssue = issue
-        self.issue = issue
-    }
-
-    private static func load(_ key: String, defaults: UserDefaults) -> KeyCombo? {
-        guard let data = defaults.data(forKey: key) else { return nil }
-        guard let combo = try? JSONDecoder().decode(KeyCombo.self, from: data) else { return nil }
-        guard combo.canBeRegistered else {
-            NuviLog.write("Nuvi/hotkey: ignored a saved shortcut that would take a typing key")
-            return nil
-        }
-        return combo
+        self.issue = standingIssue
     }
 }

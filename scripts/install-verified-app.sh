@@ -27,12 +27,15 @@ quiescent() {
     pgrep -x Nuvi >/dev/null || result=$?
     [ "$result" = 1 ] || fail "quit Nuvi normally before installing (process check status: $result)"
 }
-# Only folders this installer or the updater made, holding nothing but one app.
+# Marks the folders that this installer and the in-app updater make. A name proves nothing.
+MARK=com.nuvi.app.rollback
+# Only marked folders holding nothing but one app. The new copy always stays, with two more.
 prune_backups() {
-    local path kept=0
+    local path kept=1
     ls -1dt "$BACKUPS"/rollback.* | while IFS= read -r path; do
-        [[ "${path##*/}" =~ ^rollback\.(selfupdate\.)?[A-Za-z0-9]+$ ]] || continue
-        [ -d "$path" ] && [ ! -L "$path" ] && [ ! -L "$path/Nuvi.app" ] && [ "$(ls -A "$path")" = Nuvi.app ] || continue
+        [ "$path" != "$BACKUP_DIR" ] && [ -d "$path" ] && [ ! -L "$path" ] || continue
+        /usr/bin/xattr -p "$MARK" "$path" >/dev/null 2>&1 || continue
+        [ ! -L "$path/Nuvi.app" ] && [ "$(ls -A "$path")" = Nuvi.app ] || continue
         kept=$((kept + 1))
         [ "$kept" -le 3 ] || rm -rf "$path" || echo "Old rollback not removed: $path" >&2
     done
@@ -88,6 +91,7 @@ if [ -e "$DEST" ]; then
     mkdir -p "$BACKUPS"
     BACKUP_DIR="$(mktemp -d "$BACKUPS/rollback.XXXXXX")"
     BACKUP="$BACKUP_DIR/Nuvi.app"
+    /usr/bin/xattr -w "$MARK" 1 "$BACKUP_DIR" || echo "Rollback not marked, so it will not be removed later: $BACKUP_DIR" >&2
     ditto --rsrc --extattr --acl "$DEST" "$BACKUP"
     "$ROOT/scripts/verify-app.sh" "$BACKUP" --team "$TEAM" --compare "$DEST" >/dev/null
 fi

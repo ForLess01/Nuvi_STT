@@ -129,6 +129,7 @@ final class HotkeyManagerTests: XCTestCase {
         }
         // Function and arrow keys carry `fn` by themselves.
         for accepted in [combo(k, .command), combo(k, [.option, .control]), combo(f5, .function), combo(f5, []),
+                         combo(121, .function), combo(121, []),  // Page Down types nothing.
                          combo(left, [.function, .command]), KeyCombo(modifierOnly: .function)] {
             XCTAssertTrue(store.update(.toggle, to: accepted), accepted.displayString)
             XCTAssertEqual(store.toggle, accepted)
@@ -146,6 +147,17 @@ final class HotkeyManagerTests: XCTestCase {
         XCTAssertEqual(store.toggle, .toggleDefault)
         XCTAssertEqual(store.cycleMode, .cycleDefault)
         XCTAssertNil(store.pushToTalk)
+
+        // Settings says so until each one is chosen again, also after a restart.
+        let manager = HotkeyManager(store: store, factory: { _, _, _, _ in .init(register: { true }, unregister: {}) })
+        manager.start()
+        XCTAssertEqual(store.issue, .savedShortcutIgnored)
+        store.toggle = .toggleDefault
+        store.cycleMode = .cycleDefault
+        XCTAssertEqual(store.issue, .savedShortcutIgnored)
+        store.pushToTalk = KeyCombo(modifierOnly: .function)
+        XCTAssertNil(store.issue)
+        XCTAssertNil(ShortcutsStore(defaults: defaults).issue)
     }
 
     func testCancelShortcutIsReservedWithoutChangingPersistence() {

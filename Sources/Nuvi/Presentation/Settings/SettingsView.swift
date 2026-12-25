@@ -472,6 +472,8 @@ private struct ConfigurationPanel: View {
             return tr("This shortcut is already assigned to another action. Your previous shortcut was kept.", "Este atajo ya está asignado a otra acción. Se conservó el atajo anterior.")
         case .unsupported:
             return tr("This shortcut would take a key you type with. Add ⌘, ⌥ or ⌃ (fn only works alone), or use a function key. Your previous shortcut was kept.", "Este atajo ocuparía una tecla con la que escribes. Agrega ⌘, ⌥ o ⌃ (fn solo funciona sola) o usa una tecla de función. Se conservó el atajo anterior.")
+        case .savedShortcutIgnored:
+            return tr("A shortcut you had saved is off because it took a key you type with. Choose another one.", "Un atajo que tenías guardado está desactivado porque ocupaba una tecla con la que escribes. Elige otro.")
         case .registrationFailed:
             return tr("A shortcut could not be activated. Check Accessibility permission or choose a different shortcut.", "No se pudo activar un atajo. Revisa el permiso de Accesibilidad o elige otro atajo.")
         }

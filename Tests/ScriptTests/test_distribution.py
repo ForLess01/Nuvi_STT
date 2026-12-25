@@ -245,14 +245,21 @@ sys.exit(result.returncode)
         self.assertNotEqual(self.install(candidate, target).returncode, 0)
         self.assert_original(target)
 
+    def mark_rollback(self, folder):
+        subprocess.run(["/usr/bin/xattr", "-w", "com.nuvi.app.rollback", "1", str(folder)], check=True)
+
     def test_only_the_last_three_rollbacks_of_the_installer_stay(self):
         candidate, target = self.apps()
         root = self.root / "backups"
         names = ["rollback.aaaaaa", "rollback.selfupdate.0AB1", "rollback.cccccc", "rollback.dddddd",
-                 "rollback.withfile", "saved-by-hand"]
+                 "rollback.withfile", "rollback.backup", "rollback.v250", "saved-by-hand"]
+        by_hand = {"rollback.backup", "rollback.v250", "saved-by-hand"}
         for age, name in enumerate(reversed(names)):
             self.make_app(root / name / "Nuvi.app", name.encode())
             if name == "rollback.withfile": (root / name / "notes.txt").write_text("mine")
+            if name not in by_hand: self.mark_rollback(root / name)
+            # Later than the new copy, which must stay all the same.
+            if name == "rollback.aaaaaa": age += 4_000_000_000
             os.utime(root / name, (1_000_000 + age, 1_000_000 + age))
         (root / "rollback.linked").symlink_to(root / "saved-by-hand")
         result = self.install(candidate, target)
@@ -261,12 +268,23 @@ sys.exit(result.returncode)
         new = left - set(names) - {"rollback.linked"}
         self.assertEqual(len(new), 1)
         self.assert_original(root / new.pop() / "Nuvi.app")
-        self.assertEqual(left & set(names), {"rollback.aaaaaa", "rollback.selfupdate.0AB1", "rollback.withfile", "saved-by-hand"})
+        self.assertEqual(left & set(names), {"rollback.aaaaaa", "rollback.selfupdate.0AB1", "rollback.withfile"} | by_hand)
         self.assertIn("rollback.linked", left)
+
+    def test_repeated_installations_keep_three_rollbacks(self):
+        candidate, target = self.apps()
+        for _ in range(5):
+            result = self.install(candidate, target)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            newest = Path(next(l for l in result.stdout.splitlines() if l.startswith("Rollback: "))[10:])
+            self.assertTrue(newest.is_dir())
+        self.assertEqual(len(list((self.root / "backups").iterdir())), 3)
 
     def test_a_failed_installation_keeps_every_rollback(self):
         candidate, target = self.apps()
-        for index in range(5): self.make_app(self.root / f"backups/rollback.old{index}00/Nuvi.app")
+        for index in range(5):
+            self.make_app(self.root / f"backups/rollback.old{index}00/Nuvi.app")
+            self.mark_rollback(self.root / f"backups/rollback.old{index}00")
         self.env["FAIL_POSTCHECK"] = "1"
         self.assertNotEqual(self.install(candidate, target).returncode, 0)
         self.assertGreaterEqual(len(list((self.root / "backups").iterdir())), 5)

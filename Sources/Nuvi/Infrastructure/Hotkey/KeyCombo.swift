@@ -67,13 +67,15 @@ public struct KeyCombo: Codable, Equatable, Sendable {
         if isModifierOnly { return !cocoaModifiers.isEmpty }
         let isFunctionKey = Self.functionKeys.contains(keyCode)
         if cocoaModifiers.contains(.function), !isFunctionKey, !Self.navigationKeys.contains(keyCode) { return false }
-        return isFunctionKey || !cocoaModifiers.isDisjoint(with: [.command, .option, .control])
+        return isFunctionKey || Self.pageKeys.contains(keyCode) || !cocoaModifiers.isDisjoint(with: [.command, .option, .control])
     }
 
     /// F1 to F20.
     private static let functionKeys: Set<UInt32> = [
         122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90
     ]
+    /// Home, End, Page Up and Page Down: nobody types with them.
+    private static let pageKeys: Set<UInt32> = [115, 119, 116, 121]
     /// Arrows, Home, End, Page Up, Page Down, forward delete and Help.
     private static let navigationKeys: Set<UInt32> = [123, 124, 125, 126, 115, 119, 116, 121, 117, 114]
 

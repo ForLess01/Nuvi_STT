@@ -116,6 +116,29 @@ final class ModifierHotkeyTests: XCTestCase {
         }
     }
 
+    /// ⌘-click is a shortcut of its own. `fn` and a click into the field is how a dictation starts.
+    func testAClickCancelsAPendingActivationExceptWithFn() async throws {
+        for (mask, starts) in [(NSEvent.ModifierFlags.command, false), (.function, true)] {
+            var pressed = false
+            var handlers: [(NSEvent.EventTypeMask, (NSEvent) -> Void)] = []
+            let hotkey = ModifierHotkey(
+                mask: mask, activationDelay: 0.03, currentModifierFlags: { mask },
+                installGlobal: { mask, handler in handlers.append((mask, handler)); return 1 },
+                installLocal: { _, _ in 1 }, removeMonitor: { _ in }, onPress: { pressed = true }
+            )
+            hotkey.register()
+            hotkey.handleFlagsChanged(mask)
+            let click = try XCTUnwrap(NSEvent.otherEvent(
+                with: .systemDefined, location: .zero, modifierFlags: mask, timestamp: 0,
+                windowNumber: 0, context: nil, subtype: 7, data1: 0, data2: 0
+            ))
+            handlers.filter { $0.0 == .systemDefined }.forEach { $0.1(click) }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            XCTAssertEqual(pressed, starts)
+            hotkey.unregister()
+        }
+    }
+
     func testKeyDownCancelsPendingActivation() async {
         var pressed = false
         var released = false

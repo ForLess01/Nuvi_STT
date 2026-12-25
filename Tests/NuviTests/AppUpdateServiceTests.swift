@@ -396,11 +396,14 @@ final class AppUpdateServiceTests: XCTestCase {
         try Data("old".utf8).write(to: installedApp.appendingPathComponent("marker"))
         defer { try? FileManager.default.removeItem(at: root) }
 
-        for (age, name) in ["rollback.new111", "rollback.selfupdate.AB12", "rollback.old111", "saved-by-hand"].enumerated() {
+        for (age, name) in ["rollback.new111", "rollback.selfupdate.AB12", "rollback.old111", "rollback.backup", "saved-by-hand"].enumerated() {
             let app = backupRoot.appendingPathComponent("\(name)/Nuvi.app", isDirectory: true)
             try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
             try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000 - Double(age))],
                                                   ofItemAtPath: app.deletingLastPathComponent().path)
+            if name != "rollback.backup" {
+                XCTAssertEqual(setxattr(app.deletingLastPathComponent().path, "com.nuvi.app.rollback", "1", 1, 0, 0), 0)
+            }
         }
 
         let sha = String(repeating: "b", count: 64)
@@ -474,9 +477,10 @@ final class AppUpdateServiceTests: XCTestCase {
         XCTAssertEqual(recorder.states.last, .installing)
         XCTAssertEqual(
             Set(try FileManager.default.contentsOfDirectory(atPath: backupRoot.path)),
-            [args.rollback.deletingLastPathComponent().lastPathComponent, "rollback.new111", "rollback.selfupdate.AB12", "saved-by-hand"],
+            [args.rollback.deletingLastPathComponent().lastPathComponent, "rollback.new111", "rollback.selfupdate.AB12", "rollback.backup", "saved-by-hand"],
             "The last three copies stay, and folders Nuvi did not make"
         )
+        XCTAssertGreaterThan(getxattr(args.rollback.deletingLastPathComponent().path, "com.nuvi.app.rollback", nil, 0, 0, 0), 0)
     }
 
     func testInstallerCleansStagingAndDoesNotTerminateOnVerificationOrHelperFailure() async throws {

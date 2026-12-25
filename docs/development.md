@@ -59,7 +59,8 @@ Quit Nuvi normally, then run:
 
 Backups remain under `~/Library/Application Support/Nuvi/Install Backups/rollback.*/Nuvi.app`.
 After a successful installation the three latest stay, and older ones are removed.
-Only `rollback.*` folders that hold nothing but one app count; anything else stays.
+Only folders with the extended attribute `com.nuvi.app.rollback`, set when the copy is made,
+that hold nothing but one app count. Anything else stays, and so do copies made before 2.5.1.
 The installer reports the exact rollback path.
 If recovery itself fails, it reports the retained original and backup locations;
 do not delete these directories. A power loss or uncatchable kill can interrupt

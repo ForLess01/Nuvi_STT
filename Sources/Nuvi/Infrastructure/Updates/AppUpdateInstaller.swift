@@ -604,6 +604,8 @@ struct AppUpdateInstaller: Sendable {
             try await Task.detached(priority: .userInitiated) {
                 try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 try FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                // Without the mark the copy only stays longer.
+                _ = setxattr(backupDir.path, Self.rollbackMark, "1", 1, 0, 0)
                 // Preserve a verified rollback copy of the currently running app first.
                 try copyBundle(targetApp, rollbackApp)
                 // Stage the verified candidate on the destination volume for atomic rename.
@@ -626,26 +628,31 @@ struct AppUpdateInstaller: Sendable {
             throw error
         }
 
-        Self.pruneBackups(in: backupRootURL())
+        Self.pruneBackups(in: backupRootURL(), keeping: backupDir)
 
         // Hand off clean shutdown to AppKit; the detached helper swaps and relaunches once we exit.
         await terminateApp()
     }
 
-    /// Keeps the last three copies. Only touches folders that this updater or
-    /// `install-verified-app.sh` made, holding nothing but one app.
-    private static func pruneBackups(in root: URL) {
+    /// Set on the folders that this updater and `install-verified-app.sh` make. A name proves nothing.
+    private static let rollbackMark = "com.nuvi.app.rollback"
+
+    /// Keeps the new copy and the two before it. Only touches marked folders
+    /// holding nothing but one app.
+    private static func pruneBackups(in root: URL, keeping newest: URL) {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
         let folders = (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys))) ?? []
         let backups = folders.compactMap { folder -> (url: URL, date: Date)? in
-            guard folder.lastPathComponent.wholeMatch(of: #/rollback\.(selfupdate\.)?[A-Za-z0-9]+/#) != nil,
+            guard folder.lastPathComponent != newest.lastPathComponent,
+                  folder.lastPathComponent.hasPrefix("rollback."),
+                  getxattr(folder.path, rollbackMark, nil, 0, 0, XATTR_NOFOLLOW) > 0,
                   let values = try? folder.resourceValues(forKeys: keys),
                   values.isDirectory == true, values.isSymbolicLink != true,
                   (try? manager.contentsOfDirectory(atPath: folder.path)) == ["Nuvi.app"] else { return nil }
             return (folder, values.contentModificationDate ?? .distantFuture)
         }
-        for backup in backups.sorted(by: { $0.date > $1.date }).dropFirst(3) {
+        for backup in backups.sorted(by: { $0.date > $1.date }).dropFirst(2) {
             do { try manager.removeItem(at: backup.url) } catch {
                 NuviLog.write("Nuvi/update: an old rollback was not removed: \(error.localizedDescription)")
             }
