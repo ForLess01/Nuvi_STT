@@ -117,7 +117,7 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
             // Pinned WhisperKit.loadTokenizerIfNeeded otherwise performs a Hub
             // fallback even with download:false. The coordinator already owns
             // that acquisition; inject its in-memory tokenizer before loading.
-            pipeline.tokenizer = tokenizer
+            Self.setTokenizer(tokenizer, modelID: modelID, in: pipeline)
             try await pipeline.loadModels()
             pipe = pipeline
             modelSnapshot = snapshot
@@ -126,6 +126,13 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
         catch {
             throw NuviError.modelNotLoaded("WhisperKit: \(error)")
         }
+    }
+
+    /// WhisperKit only looks at whether the model is multilingual while it loads its own tokenizer.
+    /// Taken for an English model, it ignores the language and translates everything to English.
+    static func setTokenizer(_ tokenizer: any WhisperTokenizer, modelID: String, in pipeline: WhisperKit) {
+        pipeline.tokenizer = tokenizer
+        pipeline.textDecoder.isModelMultilingual = ModelDownloadService.whisperVariant(for: modelID)?.isMultilingual ?? true
     }
 
     static func localConfiguration(directory: URL) -> WhisperKitConfig {
@@ -207,9 +214,15 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
         return TranscriptionError.underlying(String(describing: error))
     }
 
+    /// Whisper writes "[BLANK_AUDIO]" where it hears nothing.
+    static func spokenText(_ pieces: [String]) -> String {
+        pieces.map { $0.replacingOccurrences(of: "[BLANK_AUDIO]", with: "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
     private static func joinedText(_ results: [TranscriptionResult]) -> String {
-        results.map(\.text).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        spokenText(results.map(\.text))
     }
 #else
     public func prepare(locale: Locale) async throws {

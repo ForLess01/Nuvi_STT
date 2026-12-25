@@ -132,6 +132,22 @@ final class ModelPreparationTests: XCTestCase {
         XCTAssertFalse(config.useBackgroundDownloadSession)
     }
 
+    /// Without it Whisper ignores the chosen language and answers in English.
+    func testWhisperKnowsThatItsModelIsMultilingual() async throws {
+        for id in ["openai_whisper-tiny", "openai_whisper-large-v3-v20240930_626MB"] {
+            let pipeline = try await WhisperKit(WhisperKitEngine.localConfiguration(directory: temporaryRoot()))
+            WhisperKitEngine.setTokenizer(PreparationTokenizer(), modelID: id, in: pipeline)
+            XCTAssertNotNil(pipeline.tokenizer)
+            XCTAssertTrue(pipeline.textDecoder.isModelMultilingual, id)
+        }
+    }
+
+    func testWhisperSilenceIsNotText() {
+        XCTAssertEqual(WhisperKitEngine.spokenText(["[BLANK_AUDIO]"]), "")
+        XCTAssertEqual(WhisperKitEngine.spokenText([" Hola.", "[BLANK_AUDIO] ", "¿Qué tal? "]), "Hola. ¿Qué tal?")
+        XCTAssertEqual(WhisperKitEngine.spokenText(["Uno [dos]"]), "Uno [dos]")
+    }
+
     func testCompleteWhisperAndLegacyTokenizerPrepareOfflineAcrossServiceRestart() async throws {
         let root = temporaryRoot()
         var cached = model
