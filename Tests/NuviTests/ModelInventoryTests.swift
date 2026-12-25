@@ -45,7 +45,7 @@ final class ModelInventoryTests: XCTestCase {
 
     func testParakeetAvailabilityRequiresActualVersionedCache() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("NuviTests-Inventory-\(UUID().uuidString)")
-        let models = ["v2", "v3"].map { version in
+        let models = ["v2", "v3", "ultra"].map { version in
             AppModel(id: "parakeet-\(version)", name: version, desc: "fixture", engine: .parakeet,
                      accuracy: 1, speed: 1, sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: version)
         }

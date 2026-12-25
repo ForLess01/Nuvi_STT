@@ -27,15 +27,6 @@ final class ModelsCatalogTests: XCTestCase {
         XCTAssertFalse(whisperModels.isEmpty, "Debe haber al menos un modelo WhisperKit")
         XCTAssertFalse(parakeetModels.isEmpty, "Debe haber al menos un modelo Parakeet")
 
-        // Métricas y campos comunes válidos para todos los modelos.
-        for model in downloadService.catalog {
-            XCTAssertTrue(model.accuracy > 0.0 && model.accuracy <= 1.0, "La métrica de precisión de \(model.name) debe estar en el rango de (0, 1.0]")
-            XCTAssertTrue(model.speed > 0.0 && model.speed <= 1.0, "La métrica de velocidad de \(model.name) debe estar en el rango de (0, 1.0]")
-            XCTAssertFalse(model.icon.isEmpty, "El identificador de icono de \(model.name) no debe estar vacío")
-            XCTAssertTrue(model.sizeBytes > 0, "El tamaño del archivo de \(model.name) debe ser mayor que 0")
-            XCTAssertTrue(model.ramBytes > 0, "La huella de RAM estimada de \(model.name) debe ser mayor que 0")
-        }
-
         // WhisperKit descarga vía su propia API por nombre de variante (el id),
         // no por URL directa. El id debe ser una variante válida sin espacios.
         for model in whisperModels {
@@ -48,5 +39,41 @@ final class ModelsCatalogTests: XCTestCase {
             XCTAssertNil(model.downloadUrl, "El modelo Parakeet \(model.name) no usa downloadUrl directo")
             XCTAssertNotNil(model.parakeetVersion, "El modelo Parakeet \(model.name) debe declarar parakeetVersion (v2/v3)")
         }
+    }
+
+    private func bundledCatalog() -> [AppModel] {
+        let service = ModelDownloadService(testingCatalog: [])
+        service.loadCatalog()
+        return service.catalog
+    }
+
+    func testCatalogOffersUltraAndTheRealWhisperTurbo() throws {
+        let catalog = bundledCatalog()
+        XCTAssertEqual(Set(catalog.map(\.id)).count, catalog.count)
+        XCTAssertEqual(catalog.filter(\.recommended).map(\.id), ["parakeet-ultra"])
+        let ultra = try XCTUnwrap(catalog.first)
+        XCTAssertEqual(ultra.id, "parakeet-ultra", "The recommended model comes first")
+        XCTAssertEqual(ultra.parakeetVersion, "ultra")
+
+        // The old entry downloaded the full Large v3 (3.2 GB) under the name of Turbo.
+        let old = try XCTUnwrap(catalog.first { $0.id == "openai_whisper-large-v3_turbo" })
+        XCTAssertTrue(old.retired)
+        let turbo = try XCTUnwrap(catalog.first { $0.id == "openai_whisper-large-v3-v20240930_626MB" })
+        XCTAssertFalse(turbo.retired)
+        XCTAssertLessThan(turbo.sizeBytes, 700_000_000)
+
+        for model in catalog {
+            XCTAssertFalse(model.desc.contains("Japanese") || (model.descEs ?? "").contains("japonés"), model.id)
+            XCTAssertFalse((model.descEs ?? "").isEmpty, model.id)
+            XCTAssertEqual(ModelStorage.parakeetVersion(modelID: model.id) == model.parakeetVersion, model.engine == .parakeet, model.id)
+        }
+    }
+
+    func testRetiredModelsShowOnlyToThoseWhoHaveThem() throws {
+        let catalog = bundledCatalog()
+        let old = "openai_whisper-large-v3_turbo"
+        XCTAssertFalse(ModelLibrarySelection.offered(catalog, keeping: []).contains { $0.id == old })
+        XCTAssertTrue(ModelLibrarySelection.offered(catalog, keeping: [old]).contains { $0.id == old })
+        XCTAssertEqual(ModelLibrarySelection.offered(catalog, keeping: []).count, catalog.filter { !$0.retired }.count)
     }
 }

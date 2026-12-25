@@ -31,8 +31,12 @@ public struct AppModel: Identifiable, Codable, Equatable {
     /// Direct download URL. Present for WhisperKit models; `nil` for Parakeet,
     /// where FluidAudio owns the download.
     public var downloadUrl: String?
-    /// FluidAudio model version ("v2" | "v3"). Only set for Parakeet models.
+    /// FluidAudio model version ("v2" | "v3" | "ultra"). Only set for Parakeet models.
     public var parakeetVersion: String?
+    /// The one to suggest to somebody who does not know which to pick.
+    public var recommended: Bool
+    /// No longer offered. Whoever downloaded it keeps using it.
+    public var retired: Bool
 
     /// Description in the requested language; English when no Spanish is set.
     public func localizedDesc(spanish: Bool) -> String {
@@ -42,7 +46,7 @@ public struct AppModel: Identifiable, Codable, Equatable {
     // Backwards-compatible default so older JSON without an `engine` key still
     // decodes as a WhisperKit model.
     enum CodingKeys: String, CodingKey {
-        case id, name, desc, descEs, engine, accuracy, speed, sizeBytes, ramBytes, icon, downloadUrl, parakeetVersion
+        case id, name, desc, descEs, engine, accuracy, speed, sizeBytes, ramBytes, icon, downloadUrl, parakeetVersion, recommended, retired
     }
 
     public init(from decoder: Decoder) throws {
@@ -59,11 +63,14 @@ public struct AppModel: Identifiable, Codable, Equatable {
         icon = try c.decode(String.self, forKey: .icon)
         downloadUrl = try c.decodeIfPresent(String.self, forKey: .downloadUrl)
         parakeetVersion = try c.decodeIfPresent(String.self, forKey: .parakeetVersion)
+        recommended = try c.decodeIfPresent(Bool.self, forKey: .recommended) ?? false
+        retired = try c.decodeIfPresent(Bool.self, forKey: .retired) ?? false
     }
 
     public init(id: String, name: String, desc: String, descEs: String? = nil, engine: ModelEngine,
                 accuracy: Double, speed: Double, sizeBytes: Int64, ramBytes: Int64,
-                icon: String, downloadUrl: String? = nil, parakeetVersion: String? = nil) {
+                icon: String, downloadUrl: String? = nil, parakeetVersion: String? = nil,
+                recommended: Bool = false, retired: Bool = false) {
         self.id = id
         self.name = name
         self.desc = desc
@@ -76,15 +83,16 @@ public struct AppModel: Identifiable, Codable, Equatable {
         self.icon = icon
         self.downloadUrl = downloadUrl
         self.parakeetVersion = parakeetVersion
+        self.recommended = recommended
+        self.retired = retired
     }
 }
 
 @MainActor
 public final class ModelDownloadService: NSObject, ObservableObject {
-    /// Determinate download progress (0...1) for WhisperKit models.
+    /// Download progress (0...1).
     @Published public var downloadProgress: [String: Double] = [:]
-    /// Parakeet models currently downloading. FluidAudio exposes no progress, so
-    /// these are shown as indeterminate.
+    /// Parakeet downloads that have not reported how much arrived yet.
     @Published public var indeterminateDownloads: Set<String> = []
     /// Downloads paused by the user. The underlying SDK task is cancelled while
     /// its on-disk cache is retained so a later resume can continue the same
@@ -479,13 +487,14 @@ public final class ModelDownloadService: NSObject, ObservableObject {
             self.indeterminateDownloads.insert(modelId)
         }
 
+        let progressReporter = DownloadProgressReporter(service: self, modelId: modelId, token: token)
         let task = Task {
             do {
                 try Task.checkCancellation()
                 if let operation = self.parakeetDownloadOperation {
-                    try await operation(model.parakeetVersion == "v2" ? "v2" : "v3")
+                    try await operation(model.parakeetVersion ?? "v3")
                 } else {
-                    try await self.downloadAndPublish(model: model, token: token, progress: { _ in })
+                    try await self.downloadAndPublish(model: model, token: token, progress: progressReporter.report)
                 }
                 await MainActor.run {
                     self.completeParakeetDownload(modelId: modelId, token: token)
@@ -549,7 +558,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         case .auto, .speechAnalyzer:
             return false
         case .parakeet:
-            let version = normalized.modelID.contains("v2") ? "v2" : "v3"
+            let version = ModelStorage.parakeetVersion(modelID: normalized.modelID)
             return isCompleteParakeetModel(version: version, root: parakeetBase)
         case .whisperKit:
             guard let resolvedWhisperBase = whisperBase ?? (try? ModelStorage.whisperKitBase(create: false)) else {
@@ -576,7 +585,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         }
     }
 
-    private func downloadAndPublish(model: AppModel, token: UUID, progress: @escaping (Double) -> Void) async throws {
+    private func downloadAndPublish(model: AppModel, token: UUID, progress: @escaping @Sendable (Double) -> Void) async throws {
         let workspace = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
         let providerRoot = workspace.appendingPathComponent("SDKAttempts/\(sessionPrefix)\(token.uuidString)")
         let publicationRoot = workspace.appendingPathComponent("Publications/\(sessionPrefix)\(token.uuidString)")
@@ -644,7 +653,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
             case .parakeet:
 #if canImport(FluidAudio)
                 downloaded = ModelStorage.parakeetDirectory(version: model.parakeetVersion ?? "v3", root: providerRoot)!
-                _ = try await AsrModels.downloadAndLoad(to: downloaded, version: model.parakeetVersion == "v2" ? .v2 : .v3)
+                _ = try await AsrModels.downloadAndLoad(
+                    to: downloaded, version: ModelStorage.asrVersion(model.parakeetVersion ?? "v3"),
+                    progressHandler: { update in Self.parakeetFraction(update).map(progress) })
 #else
                 throw DownloadServiceError.fluidAudioUnavailable
 #endif
@@ -704,10 +715,21 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     }
 
 #if canImport(WhisperKit)
-    private nonisolated static func whisperVariant(for modelID: String) -> ModelVariant? {
+    /// The id may add a date or a size to the variant: "large-v3-v20240930_626MB".
+    nonisolated static func whisperVariant(for modelID: String) -> ModelVariant? {
         let name = modelID.replacingOccurrences(of: "openai_whisper-", with: "")
-            .replacingOccurrences(of: "_turbo", with: "")
-        return ModelVariant.allCases.first { $0.description == name }
+        return ModelVariant.allCases
+            .filter { name == $0.description || name.hasPrefix($0.description + "-") || name.hasPrefix($0.description + "_") }
+            .max { $0.description.count < $1.description.count }
+    }
+#endif
+
+#if canImport(FluidAudio)
+    /// How much of the files arrived; nil while there is nothing to count.
+    nonisolated static func parakeetFraction(_ update: DownloadProgress) -> Double? {
+        // FluidAudio gives the download the first half of its progress.
+        guard case .downloading(_, let files) = update.phase, files > 0 else { return nil }
+        return min(1, update.fractionCompleted * 2)
     }
 #endif
 
@@ -871,6 +893,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     private func updateProgress(modelId: String, token: UUID, fraction: Double) {
         guard isCurrentAttempt(modelId: modelId, token: token),
               !pausedDownloads.contains(modelId), !endingDownloads.contains(modelId) else { return }
+        indeterminateDownloads.remove(modelId)
         downloadProgress[modelId] = fraction
     }
 

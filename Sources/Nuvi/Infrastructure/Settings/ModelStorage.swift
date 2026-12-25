@@ -58,11 +58,27 @@ public enum ModelStorage {
         guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
+    /// The Parakeet version behind a catalog id; unknown ones are the multilingual v3.
+    static func parakeetVersion(modelID: String) -> String {
+        if modelID.contains("ultra") { return "ultra" }
+        return modelID.contains("v2") ? "v2" : "v3"
+    }
+
+#if canImport(FluidAudio)
+    static func asrVersion(_ version: String) -> AsrModelVersion {
+        switch version {
+        case "v2": return .v2
+        case "ultra": return .ultra
+        default: return .v3
+        }
+    }
+#endif
+
     /// Resolve FluidAudio's exact versioned repository, never a substring match.
     /// The optional root is used only by isolated storage tests.
     static func parakeetDirectory(version: String, root: URL? = nil) -> URL? {
 #if canImport(FluidAudio)
-        let directory = AsrModels.defaultCacheDirectory(for: version == "v2" ? .v2 : .v3)
+        let directory = AsrModels.defaultCacheDirectory(for: asrVersion(version))
         return root?.appendingPathComponent(directory.lastPathComponent, isDirectory: true) ?? directory
 #else
         return nil

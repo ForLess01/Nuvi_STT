@@ -58,7 +58,7 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
         if models != nil, manager != nil, modelSnapshot != nil, preparedModelID == modelID { return }
         do {
             let snapshot = try await ModelDownloadService.shared.prepareModelSnapshot(modelId: modelID)
-            let version = Self.version(for: modelID)
+            let version = ModelStorage.asrVersion(ModelStorage.parakeetVersion(modelID: modelID))
             let loaded = try await Task.detached(priority: .userInitiated) {
                 try Self.loadLocalModels(directory: snapshot.directory, version: version)
             }.value
@@ -76,7 +76,7 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
     }
 
     // Match pinned AsrModels.createModelSpecs/defaultConfiguration for catalog
-    // v2/v3 INT8 models. AsrModels.load is NOT local-only: DownloadUtils catches
+    // models (v2, v3, Ultra). AsrModels.load is NOT local-only: DownloadUtils catches
     // CoreML errors and deletes/re-downloads. Use public native constructors.
     static func localModelManifest(version: AsrModelVersion) -> [(String, MLComputeUnits)] {
         let units = AsrModels.defaultConfiguration().computeUnits
@@ -122,12 +122,6 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
         manager = nil
         models = nil
         modelSnapshot = nil
-    }
-
-    /// Maps a catalog model id to a FluidAudio model version. "v2" → English-only
-    /// (highest recall); everything else defaults to "v3" (multilingual).
-    private static func version(for modelId: String) -> AsrModelVersion {
-        modelId.contains("v2") ? .v2 : .v3
     }
 
     public func transcribe(

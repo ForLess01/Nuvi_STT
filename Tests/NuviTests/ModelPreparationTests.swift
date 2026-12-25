@@ -284,8 +284,64 @@ final class ModelPreparationTests: XCTestCase {
         XCTAssertFalse(exists(replaced), "Nobody reads it, so deleting the model removes it")
     }
 
-    func testParakeetManifestMatchesV2V3Int8ComputeConfiguration() {
-        for version: AsrModelVersion in [.v2, .v3] {
+    func testEachParakeetModelUsesItsOwnFiles() throws {
+        let root = temporaryRoot()
+        let expected: [(id: String, name: String, version: AsrModelVersion)] = [
+            ("parakeet-tdt-0.6b-v2", "v2", .v2), ("parakeet-tdt-0.6b-v3", "v3", .v3), ("parakeet-ultra", "ultra", .ultra)
+        ]
+        for model in expected {
+            XCTAssertEqual(ModelStorage.parakeetVersion(modelID: model.id), model.name)
+            XCTAssertEqual(ModelStorage.asrVersion(model.name), model.version)
+        }
+        let folders = expected.compactMap { ModelStorage.parakeetDirectory(version: $0.name, root: root)?.lastPathComponent }
+        XCTAssertEqual(folders, ["parakeet-tdt-0.6b-v2", "parakeet-tdt-0.6b-v3", "parakeet-ultra"])
+    }
+
+    func testAnotherParakeetModelOnDiskDoesNotMakeUltraReady() throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ version: String) throws {
+            let directory = try XCTUnwrap(ModelStorage.parakeetDirectory(version: version, root: root))
+            let files = try XCTUnwrap(ModelStorage.parakeetRequiredFiles(version: version))
+            for name in files.bundles {
+                let bundle = directory.appendingPathComponent(name)
+                try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+                try Data([1]).write(to: bundle.appendingPathComponent("weights.bin"))
+            }
+            try Data("{\"0\":\"hello\"}".utf8).write(to: directory.appendingPathComponent(files.vocabulary))
+        }
+        let ultra = TranscriptionConfiguration(engine: .parakeet, modelID: "parakeet-ultra")
+        XCTAssertEqual(ultra.normalized.modelID, "parakeet-ultra")
+        try write("v3")
+        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(configuration: ultra, whisperBase: root, parakeetBase: root))
+        try write("ultra")
+        XCTAssertTrue(ModelDownloadService.isLocallyReadyForPrewarm(configuration: ultra, whisperBase: root, parakeetBase: root))
+    }
+
+    func testWhisperVariantsWithADateOrASizeKeepTheirTokenizer() {
+        let expected: [(String, ModelVariant?)] = [
+            ("openai_whisper-tiny", .tiny), ("openai_whisper-small", .small), ("openai_whisper-medium", .medium),
+            ("openai_whisper-large-v3", .largev3), ("openai_whisper-large-v3_turbo", .largev3),
+            ("openai_whisper-large-v3_947MB", .largev3), ("openai_whisper-large-v3-v20240930_626MB", .largev3),
+            ("openai_whisper-unknown", nil)
+        ]
+        for (id, variant) in expected { XCTAssertEqual(ModelDownloadService.whisperVariant(for: id), variant, id) }
+    }
+
+    func testParakeetDownloadShowsItsProgress() {
+        func fraction(_ value: Double, _ phase: DownloadPhase) -> Double? {
+            ModelDownloadService.parakeetFraction(DownloadProgress(fractionCompleted: value, phase: phase))
+        }
+        // The library gives the download half of the bar and the preparation the other half.
+        XCTAssertEqual(fraction(0.25, .downloading(completedFiles: 1, totalFiles: 20)), 0.5)
+        XCTAssertEqual(fraction(0.5, .downloading(completedFiles: 20, totalFiles: 20)), 1)
+        XCTAssertNil(fraction(0, .listing))
+        XCTAssertNil(fraction(0.5, .downloading(completedFiles: 0, totalFiles: 0)), "Files already there are not progress")
+        XCTAssertNil(fraction(0.75, .compiling(modelName: "Encoder")))
+    }
+
+    func testParakeetManifestMatchesInt8ComputeConfiguration() {
+        for version: AsrModelVersion in [.v2, .v3, .ultra] {
             let manifest = ParakeetEngine.localModelManifest(version: version)
             XCTAssertEqual(manifest.map(\.0), [ModelNames.ASR.preprocessorFile, ModelNames.ASR.encoderFile,
                 ModelNames.ASR.decoderFile, version == .v2 ? ModelNames.ASR.jointFile : ModelNames.ASR.jointV3File])

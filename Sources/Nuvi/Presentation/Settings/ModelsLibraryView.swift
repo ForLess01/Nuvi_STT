@@ -15,6 +15,11 @@ enum ModelLibrarySelection {
         }
     }
 
+    /// Retired models show only while the user has them.
+    static func offered(_ catalog: [AppModel], keeping ids: Set<String>) -> [AppModel] {
+        catalog.filter { !$0.retired || ids.contains($0.id) }
+    }
+
     static func fallbackConfiguration(
         afterDeleting deletedModelID: String,
         catalog: [AppModel],
@@ -55,7 +60,7 @@ struct ModelsLibraryView: View {
     }
 
     var filteredModels: [AppModel] {
-        downloadService.catalog.filter { model in
+        ModelLibrarySelection.offered(downloadService.catalog, keeping: keptModels).filter { model in
             switch selectedFilter {
             case .all:
                 return true
@@ -67,6 +72,13 @@ struct ModelsLibraryView: View {
                 return downloadService.downloadedModels.contains(model.id)
             }
         }
+    }
+
+    /// Downloaded, downloading or in use.
+    private var keptModels: Set<String> {
+        downloadService.downloadedModels
+            .union(downloadService.downloadProgress.keys)
+            .union([configuration.modelID])
     }
 
     var body: some View {
