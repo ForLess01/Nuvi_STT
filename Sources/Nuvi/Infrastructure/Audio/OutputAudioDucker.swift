@@ -132,6 +132,23 @@ internal final class SystemAudioOutputVolumeController: AudioOutputVolumeControl
 internal final class OutputAudioDucker: @unchecked Sendable {
     static let shared = OutputAudioDucker()
 
+    /// The volume slider of a Mac is logarithmic: 80 % to 20 % is 38 dB on its speakers.
+    /// Equal steps start and end with a jump, so each fade has its own shape.
+    private enum Fade {
+        /// Slow at both ends: nobody should notice when the sound starts to go down.
+        case lowering
+        /// Quick at first, because what is nearly silent does not startle and the
+        /// confirmation sounds play then. It settles slowly.
+        case restoring
+
+        func progress(_ time: Float) -> Float {
+            switch self {
+            case .lowering: return time * time * (3 - 2 * time)
+            case .restoring: return time * (2 - time)
+            }
+        }
+    }
+
     private struct RecoveryCheckpoint: Codable {
         let deviceUID: String
         let originalVolume: Float
@@ -166,9 +183,9 @@ internal final class OutputAudioDucker: @unchecked Sendable {
         controller: AudioOutputVolumeControlling = SystemAudioOutputVolumeController.shared,
         defaults: UserDefaults? = .standard,
         attenuationFactor: Float = 0.25,
-        duckRampDurationNanos: UInt64 = 60_000_000,
-        restoreRampDurationNanos: UInt64 = 90_000_000,
-        rampSteps: Int = 6,
+        duckRampDurationNanos: UInt64 = 500_000_000,
+        restoreRampDurationNanos: UInt64 = 300_000_000,
+        rampSteps: Int = 50,
         sleep: @escaping @Sendable (UInt64) async -> Void = { delay in
             try? await Task.sleep(nanoseconds: delay)
         }
@@ -238,6 +255,7 @@ internal final class OutputAudioDucker: @unchecked Sendable {
             from: plan.start,
             to: plan.target,
             durationNanos: duckRampDurationNanos,
+            fade: .lowering,
             generation: plan.generation,
             clearOnCompletion: false
         )
@@ -276,6 +294,7 @@ internal final class OutputAudioDucker: @unchecked Sendable {
             from: plan.start,
             to: plan.target,
             durationNanos: restoreRampDurationNanos,
+            fade: .restoring,
             generation: plan.generation,
             clearOnCompletion: true
         )
@@ -327,6 +346,7 @@ internal final class OutputAudioDucker: @unchecked Sendable {
         from startVolume: Float,
         to targetVolume: Float,
         durationNanos: UInt64,
+        fade: Fade,
         generation: UInt64,
         clearOnCompletion: Bool
     ) {
@@ -336,7 +356,7 @@ internal final class OutputAudioDucker: @unchecked Sendable {
             guard let self else { return }
             for step in 1...steps {
                 guard !Task.isCancelled else { return }
-                let progress = Float(step) / Float(steps)
+                let progress = fade.progress(Float(step) / Float(steps))
                 let nextVolume = startVolume + (targetVolume - startVolume) * progress
                 let shouldContinue = self.applyRampStep(
                     device: device,

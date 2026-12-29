@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreAudio
+import os
 import XCTest
 @testable import Nuvi
 
@@ -59,6 +60,81 @@ final class OutputAudioDuckerTests: XCTestCase {
         ducker.restore()
         await waitUntil { abs((fake.volumeByDevice[86] ?? 0) - 0.80) < 0.001 }
         XCTAssertEqual(fake.volumeByDevice[86] ?? -1, 0.80, accuracy: 0.001)
+    }
+
+    /// The defaults are what people hear. The volume slider of a Mac is logarithmic, so
+    /// 80 % to 20 % is 38 dB: in 60 ms and six equal steps it sounded like a cut.
+    func testDefaultDuckFadesOutGentlyInsteadOfCuttingTheSound() async {
+        let fake = FakeVolumeController()
+        let elapsed = OSAllocatedUnfairLock(initialState: UInt64(0))
+        let ducker = OutputAudioDucker(
+            controller: fake,
+            defaults: nil,
+            sleep: { delay in elapsed.withLock { $0 += delay } }
+        )
+
+        ducker.duck()
+        await waitUntil { abs((fake.volumeByDevice[86] ?? 1) - 0.20) < 0.001 }
+
+        let volumes = [0.80] + fake.appliedVolumes
+        let steps = zip(volumes, volumes.dropFirst()).map { $0 - $1 }
+        let largest = steps.max() ?? 1
+        XCTAssertGreaterThanOrEqual(elapsed.withLock { $0 }, 400_000_000)
+        XCTAssertLessThan(largest, 0.03, "No single step may be heard, or taken for the user")
+        XCTAssertLessThan(steps.first ?? 1, largest / 4, "It must start slowly")
+        XCTAssertLessThan(steps.last ?? 1, largest / 4, "It must settle slowly")
+        XCTAssertTrue(steps.allSatisfy { $0 >= 0 }, "The volume must never go back up")
+        ducker.restoreImmediately()
+    }
+
+    /// The sound that confirms the end plays during the restore: it cannot wait for a slow start.
+    func testDefaultRestoreComesBackSoonAndSettlesGently() async {
+        let fake = FakeVolumeController()
+        let elapsed = OSAllocatedUnfairLock(initialState: UInt64(0))
+        let ducker = OutputAudioDucker(
+            controller: fake,
+            defaults: nil,
+            sleep: { delay in elapsed.withLock { $0 += delay } }
+        )
+        ducker.duck()
+        await waitUntil { abs((fake.volumeByDevice[86] ?? 1) - 0.20) < 0.001 }
+        fake.appliedVolumes = []
+        elapsed.withLock { $0 = 0 }
+
+        ducker.restore()
+        await waitUntil { abs((fake.volumeByDevice[86] ?? 0) - 0.80) < 0.0001 }
+
+        let volumes = fake.appliedVolumes
+        let duration = elapsed.withLock { $0 }
+        XCTAssertGreaterThanOrEqual(duration, 200_000_000)
+        XCTAssertLessThanOrEqual(duration, 350_000_000)
+        XCTAssertGreaterThan(volumes[volumes.count / 2], 0.60, "Most of the volume is back at half time")
+        XCTAssertLessThan(volumes[volumes.count - 1] - volumes[volumes.count - 2], 0.005)
+    }
+
+    func testReleasingDuringTheFadeReturnsToTheOriginalVolume() async {
+        let fake = FakeVolumeController()
+        let stepGate = DuckerGate()
+        let releaseGate = DuckerGate()
+        let ducker = OutputAudioDucker(
+            controller: fake,
+            defaults: nil,
+            sleep: { _ in
+                await stepGate.signal()
+                await releaseGate.wait()
+            }
+        )
+
+        ducker.duck()
+        await stepGate.wait()
+        XCTAssertGreaterThan(fake.volumeByDevice[86] ?? 0, 0.20, "The fade is still going")
+        ducker.restore()
+        await releaseGate.signal()
+
+        await waitUntil { abs((fake.volumeByDevice[86] ?? 0) - 0.80) < 0.0001 }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(fake.volumeByDevice[86] ?? -1, 0.80, accuracy: 0.0001)
+        XCTAssertGreaterThan(fake.appliedVolumes.min() ?? 0, 0.70, "The cancelled fade must not go on")
     }
 
     func testManualUserVolumeOverrideIsRespectedAndNeverOverwrittenOnRestore() async {

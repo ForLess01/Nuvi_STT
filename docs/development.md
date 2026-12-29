@@ -124,7 +124,10 @@ Production capture uses fast HAL input paired with `OutputAudioDucker`
 (guarded CoreAudio `VirtualMainVolume` ramps with manual-override detection,
 rapid-PTT original-volume preservation, muted/unsettable output skip,
 synchronous termination restore and a crash-recovery checkpoint) to avoid
-multi-second `VPAUAggregateAudioDevice` cold starts on every PTT press. The
+multi-second `VPAUAggregateAudioDevice` cold starts on every PTT press. The sound
+fades out in half a second, slowly at both ends, and comes back in 0.3 seconds. The
+volume slider is logarithmic (80 % to 20 % is 38 dB on the speakers of a MacBook
+Pro), so a short fade with equal steps is heard as a cut. The
 VPIO backend path remains covered by direct `AudioDuckingStrategy.voiceProcessingIO`
 regression tests. Do not infer audible restoration from frame delivery alone.
 
