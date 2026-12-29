@@ -1,18 +1,28 @@
-# Nuvi
-
 <p align="center">
-  <img src="docs/assets/brand/cover.png" alt="Nuvi — native on-device dictation for macOS" width="100%">
+  <img src="docs/assets/cover.png" alt="Nuvi. Speak. Let go. Keep writing. On-device dictation for macOS." width="100%">
 </p>
 
-**Speak. Release the shortcut. Keep writing.**
+<p align="center">
+  <a href="https://github.com/ForLess01/Nuvi_STT/releases/latest"><img src="https://img.shields.io/github/v/release/ForLess01/Nuvi_STT?label=release&color=B89BFF&labelColor=0F1116" alt="Latest release"></a>
+  <a href="https://github.com/ForLess01/Nuvi_STT/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ForLess01/Nuvi_STT/ci.yml?branch=main&label=tests&labelColor=0F1116" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/macOS-26%2B-B89BFF?labelColor=0F1116" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-B89BFF?labelColor=0F1116" alt="Apple Silicon">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-B89BFF?labelColor=0F1116" alt="MIT license"></a>
+</p>
 
-Nuvi lives in your Mac's menu bar and turns speech into text at the cursor. Hold a
-push-to-talk shortcut or toggle dictation, watch a simulated ferrofluid react to your voice
-in a dark glass pill, and continue in the app you were already using.
+# Nuvi
 
-Native Swift, AppKit, SwiftUI and Metal — no Electron or Python runtime.
+Nuvi lives in the menu bar of your Mac and writes what you say where the cursor is.
+Hold a shortcut, speak, let go: the text appears in the app you were already using.
+Your voice is transcribed on the Mac and never sent anywhere.
 
-[Install](#install) · [First dictation](#first-dictation) · [Models & privacy](#models--privacy) · [Development](docs/development.md) · [Release notes](docs/releases/)
+It is a native app in Swift, AppKit, SwiftUI and Metal, with no Electron or Python.
+
+[Install](#install) · [First dictation](#first-dictation) · [Features](#features) · [Models & privacy](#models--privacy) · [Contributing](#contributing)
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="The pill listens, transcribes and inserts a sentence in a document" width="80%">
+</p>
 
 ## Install
 
@@ -31,34 +41,6 @@ brew install --cask nuvi
 Models are downloaded separately when needed. Allow time and an internet
 connection for the selected engine's initial setup; the app download does not
 include speech models. Prefer a source build? See [development](docs/development.md).
-
-## Made for dictation on your Mac
-
-| Feature | What it does |
-| --- | --- |
-| **Toggle or push to talk** | Dictate hands-free, or hold a shortcut and release to finish. |
-| **Audio ducking** | Smoothly lower output audio while recording and restore it on stop; enabled by default. |
-| **On-device engines** | Choose Apple SpeechAnalyzer, WhisperKit or Parakeet in the Models Library. |
-| **Long recordings** | With Parakeet, a talk, a call or a podcast is transcribed while it plays, however long it is. The pill can show the listening time, or a countdown that ends the dictation. |
-| **A visible—or quiet—interface** | Dark Liquid Glass pill and menu-bar status, with independent visibility controls. |
-| **Any audio input** | Choose any input device by its own name, or transcribe what the Mac or a single app is playing (a call, a video, a voice note) with no extra drivers. |
-| **Simulated ferrofluid** | A real fluid simulation driven by the sound itself: eight pitch bands power eight magnets that pull and stretch a pool of black liquid, a whisper as much as a song, and silence gathers it again. A second style raises magnetic spikes. |
-| **Menu bar popup** | Start or stop dictation, switch modes, copy recent transcriptions and change everyday settings. |
-| **LIVE & translation · Beta** | Insert text progressively or translate output with Apple's Translation framework. |
-| **Modes** | Change how the text is written with one click in the menu bar, or on its own per app: as you say it, a chat message without the final period, a search, a list item, uppercase, or your own. |
-| **Your writing workflow** | Recent transcriptions and vocabulary replacements. |
-
-<details>
-<summary><strong>Watch Nuvi in action</strong></summary>
-
-<p align="center">
-  <img src="docs/assets/demo.gif" alt="Nuvi dictating into an application" width="100%">
-</p>
-
-The [v2.1 menu-bar recording](docs/assets/releases/v2.1.0/menubar-status.gif)
-shows the earlier status presentation; current UI details may differ.
-
-</details>
 
 ## First dictation
 
@@ -103,7 +85,35 @@ See the [signing notes](docs/development.md#signing--local-installation).
 
 </details>
 
+## Features
+
+<p align="center">
+  <img src="docs/assets/menu.png" alt="The menu bar popup: dictation, modes and recent transcriptions on one page, quick settings on the other" width="80%">
+</p>
+
+| Dictate | |
+| --- | --- |
+| **Push to talk or toggle** | Hold a shortcut and let go to finish, or dictate hands-free. |
+| **Modes** | Change how the text is written with one click, or on its own per app: as you say it, a chat message without the final period, a search, a list item, uppercase, or your own. |
+| **Vocabulary & history** | Replace words that are always heard wrong. Copy or insert recent transcriptions again. |
+| **Live & translation · Beta** | Write the text while you speak, or translate it with Apple's Translation framework. |
+
+| Listen | |
+| --- | --- |
+| **Any input** | Choose any device by its own name, or transcribe what the Mac or a single app is playing (a call, a video, a voice note) with no extra drivers. |
+| **Long recordings** | With Parakeet, a talk, a call or a podcast is transcribed while it plays, however long it is. A timer can show the time or end the dictation. |
+| **Audio ducking** | Other sound fades out gently while you speak and comes back when you finish. |
+
+| See | |
+| --- | --- |
+| **Ferrofluid** | A real fluid simulation driven by your voice: eight pitch bands power eight magnets that pull and stretch a pool of black liquid. A second style raises magnetic spikes, like the one on the cover. |
+| **As visible as you want** | A dark Liquid Glass pill that you can place anywhere, a status in the menu bar, or neither. |
+
 ## Models & privacy
+
+<p align="center">
+  <img src="docs/assets/models.png" alt="The Models Library compares accuracy, speed and memory of each model" width="80%">
+</p>
 
 Transcription runs on-device. **On-device does not mean network-free setup:**
 model downloads, translation language assets and update checks may need a connection.
@@ -172,17 +182,22 @@ brew upgrade --cask nuvi
 
 </details>
 
-## Project guide
+## Contributing
 
-Release notes: [Nuvi 2.5.1](docs/releases/v2.5.1.md).
+Bug reports, ideas and pull requests are welcome. Start with the
+[contributing guide](CONTRIBUTING.md); to build and test Nuvi you need a Mac with
+Apple Silicon, macOS 26 and Xcode.
 
 | Looking for… | Start here |
 | --- | --- |
 | Building, architecture, tests and engine probes | [Development guide](docs/development.md) |
-| Packaging, signing and release checklist | [Maintainer release guide](docs/releasing.md) |
-| Version-specific changes | [Release notes](docs/releases/) |
-| Artwork and documentation media | [Asset guide](docs/assets/README.md) |
+| What changed in each version | [Release notes](docs/releases/) |
+| Packaging, signing and publishing | [Release guide](docs/releasing.md) |
+| Images of this page | [Asset guide](docs/assets/README.md) |
 
-LIVE insertion, translation and native audio behavior need testing on real Macs
-and in real target apps. See [verification boundaries](docs/development.md#verification-boundaries)
-for the difference between automated checks and hardware acceptance.
+## License
+
+Nuvi is available under the [MIT License](LICENSE). It uses
+[WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (MIT) and
+[FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0). The speech
+models are downloaded from their authors and keep their own licenses.

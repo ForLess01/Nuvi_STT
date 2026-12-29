@@ -1,16 +1,15 @@
 # Documentation assets
 
-These files support the README and release notes. They are not app-bundle
-resources; runtime metadata and icon inputs stay in [`Resources/`](../../Resources/).
+Images of the README and the release notes. They are not part of the app: its icon and
+metadata are in [`Resources/`](../../Resources/).
 
-| Location | Purpose |
+| File | What it shows |
 | --- | --- |
-| `brand/cover.png` | Current README cover |
-| `demo.gif` | README dictation demonstration |
-| `releases/vX.Y.Z/` | Version-specific screenshots and recordings |
-| `brand/archive/` | Retained reference artwork not used by the current README |
+| `cover.png` | Cover of the README, 2560 × 1280. The ferrofluid is a frame of the Magnetic Spikes style, drawn by Nuvi's own shader over the brand lavender. |
+| `demo.gif` | The real pill, moved by a synthetic voice, over a sample document |
+| `menu.png` | Both pages of the menu bar popup, with sample text |
+| `models.png` | The Models Library in Settings |
+| `releases/vX.Y.Z/` | Images of one version, used by its release notes |
 
-The archive preserves the earlier cover, logo proposal and light-logo export.
-They are distinct design files, not verified duplicates; moving them here does
-not declare them unusable or authorize deletion. The active icon-generation
-source remains `Resources/Nuvi_Logo.svg`.
+Capture the app itself instead of drawing its interface, in English, over `#B89BFF`
+and in sRGB. Use sample text: never your own history, vocabulary or documents.
