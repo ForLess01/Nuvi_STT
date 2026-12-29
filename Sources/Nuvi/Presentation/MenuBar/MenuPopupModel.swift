@@ -20,6 +20,7 @@ final class MenuPopupModel: ObservableObject {
 
     var onClose: (() -> Void)?
     var onToggleDictation: (() -> Void)?
+    var onSelectRecent: ((String) -> Void)?
     var onOpenSettings: (() -> Void)?
     var onOpenModes: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -81,6 +82,15 @@ final class MenuPopupModel: ObservableObject {
     }
 
     func copy(_ item: RecentTranscriptionsMenuModel.Item) -> Bool { copyText(item.fullText) }
+
+    func selectRecent(_ item: RecentTranscriptionsMenuModel.Item) {
+        onClose?()
+        if let onSelectRecent {
+            onSelectRecent(item.fullText)
+        } else {
+            _ = copyText(item.fullText)
+        }
+    }
 
     // MARK: Settings
 

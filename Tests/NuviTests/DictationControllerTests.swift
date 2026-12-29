@@ -1208,6 +1208,88 @@ final class DictationControllerTests: XCTestCase {
         )
     }
 
+    func testInsertRecentInsertsDirectlyWithoutLeavingClipboardDirtyOrDuplicatingHistory() async {
+        let history = HistoryStore(isHistoryEnabled: { true })
+        history.add("saved sentence")
+        let injector = FakeTextInjector(result: .inserted)
+        let scheduler = ManualCompletionFeedbackScheduler()
+        var fallbackCopies: [String] = []
+        let controller = DictationController(
+            audio: FakeAudioCapture(),
+            engine: FakeEngine(),
+            history: history,
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: injector,
+            copyToClipboard: { text in
+                fallbackCopies.append(text)
+                return true
+            },
+            engineConfigurationID: nil,
+            completionScheduler: scheduler
+        )
+
+        await controller.insertRecent("saved sentence")
+
+        XCTAssertEqual(injector.insertedTexts, ["saved sentence"])
+        XCTAssertEqual(injector.restoreClipboardFlags, [true])
+        XCTAssertTrue(fallbackCopies.isEmpty)
+        XCTAssertEqual(history.entries.count, 1, "Re-inserting a recent item must not duplicate history")
+        XCTAssertEqual(controller.state, .inserted)
+        scheduler.firePending()
+        XCTAssertEqual(controller.state, .idle)
+    }
+
+    func testInsertRecentCopiesToClipboardWhenNoTextFieldIsSelected() async {
+        let injector = FakeTextInjector(result: .clipboardOnly("No field"))
+        let scheduler = ManualCompletionFeedbackScheduler()
+        var fallbackCopies: [String] = []
+        let controller = DictationController(
+            audio: FakeAudioCapture(),
+            engine: FakeEngine(),
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: injector,
+            copyToClipboard: { text in
+                fallbackCopies.append(text)
+                return true
+            },
+            engineConfigurationID: nil,
+            completionScheduler: scheduler
+        )
+
+        await controller.insertRecent("no target text")
+
+        XCTAssertEqual(injector.insertedTexts, ["no target text"])
+        XCTAssertEqual(controller.state, .copied)
+        scheduler.firePending()
+        XCTAssertEqual(controller.state, .idle)
+
+        // If direct insertion returns a manual fallback (e.g. events could not be sent),
+        // it still copies cleanly to the clipboard instead of dropping the text.
+        let fallbackInjector = FakeTextInjector(result: .manualFallback(.eventsNotSent))
+        let fallbackController = DictationController(
+            audio: FakeAudioCapture(),
+            engine: FakeEngine(),
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: fallbackInjector,
+            copyToClipboard: { text in
+                fallbackCopies.append(text)
+                return true
+            },
+            engineConfigurationID: nil,
+            completionScheduler: scheduler
+        )
+
+        await fallbackController.insertRecent("fallback text")
+
+        XCTAssertEqual(fallbackCopies, ["fallback text"])
+        XCTAssertEqual(fallbackController.state, .copied)
+    }
+
     func testStartingNewDictationCancelsOldCompletionFeedback() async {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
@@ -1988,6 +2070,7 @@ private final class FakeEngine: TranscriptionEngine, @unchecked Sendable {
 @MainActor
 private final class FakeTextInjector: TextInserting {
     private(set) var insertedTexts: [String] = []
+    private(set) var restoreClipboardFlags: [Bool] = []
     private let result: InjectionResult
     private let isPrivate: Bool
 
@@ -1998,6 +2081,7 @@ private final class FakeTextInjector: TextInserting {
 
     func insert(_ text: String, restoreClipboard: Bool) -> InsertionReport {
         insertedTexts.append(text)
+        restoreClipboardFlags.append(restoreClipboard)
         return InsertionReport(result: result, isPrivate: isPrivate)
     }
 }

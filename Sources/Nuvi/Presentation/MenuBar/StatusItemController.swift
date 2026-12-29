@@ -61,6 +61,12 @@ struct StatusMenuCopy: Equatable {
     var showPill: String { text("Show the pill", "Mostrar la píldora") }
     var pillPosition: String { text("Pill position", "Posición de la píldora") }
     var copyTranscription: String { text("Copy transcription", "Copiar transcripción") }
+    var insertTranscription: String {
+        text(
+            "Insert at cursor, or copy if no field is selected",
+            "Insertar en el cursor, o copiar si no hay campo seleccionado"
+        )
+    }
     var copied: String { text("Copied", "Copiado") }
     var dictation: String { text("Dictation", "Dictado") }
     var liveHint: String { text("Types while it listens", "Escribe mientras escucha") }
@@ -276,6 +282,7 @@ final class StatusItemController: NSObject {
     private var isLiveSession = false
 
     var onToggle: (() -> Void)?
+    var onSelectRecent: ((String) -> Void)?
     var onOpenSettings: (() -> Void)?
     var onOpenModes: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -292,6 +299,7 @@ final class StatusItemController: NSObject {
         label = MenuBarLabel(item: statusItem)
         super.init()
         model.onToggleDictation = { [weak self] in self?.toggleDictation() }
+        model.onSelectRecent = { [weak self] text in self?.selectRecent(text) }
         model.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         model.onOpenModes = { [weak self] in self?.onOpenModes?() }
         model.onQuit = { [weak self] in self?.onQuit?() }
@@ -341,6 +349,13 @@ final class StatusItemController: NSObject {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.focusReturnDelay)
             self?.onToggle?()
+        }
+    }
+
+    private func selectRecent(_ text: String) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.focusReturnDelay)
+            self?.onSelectRecent?(text)
         }
     }
 }

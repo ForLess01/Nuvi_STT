@@ -91,6 +91,11 @@ final class AppEnvironment {
         TextInjector.ensureAccessibilityPermission()
 
         statusItem.onToggle = { [weak self] in self?.controller.toggle() }
+        statusItem.onSelectRecent = { [weak self] text in
+            Task { @MainActor [weak self] in
+                await self?.controller.insertRecent(text)
+            }
+        }
         statusItem.onOpenSettings = { [weak self] in self?.settingsWindow.show() }
         statusItem.onOpenModes = { [weak self] in self?.settingsWindow.show(.modes) }
         statusItem.onQuit = { NSApp.terminate(nil) }

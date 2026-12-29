@@ -169,6 +169,28 @@ final class MenuPopupTests: XCTestCase {
         XCTAssertEqual(model.recentTranscriptions, .disabled)
     }
 
+    func testSelectingARecentTranscriptionClosesThePopupBeforeDeliveringFullText() throws {
+        let fullText = String(repeating: "Saved recent dictation ", count: 5) + "end"
+        let history = HistoryStore(isHistoryEnabled: { true })
+        history.add(fullText)
+        let model = makeModel(history: history)
+        var events: [String] = []
+        var delivered: [String] = []
+        model.onClose = { events.append("close") }
+        model.onSelectRecent = { text in
+            events.append("deliver")
+            delivered.append(text)
+        }
+
+        guard case .entries(let items) = model.recentTranscriptions else {
+            return XCTFail("Expected a recent transcription")
+        }
+        model.selectRecent(try XCTUnwrap(items.first))
+
+        XCTAssertEqual(events, ["close", "deliver"])
+        XCTAssertEqual(delivered, [history.entries[0].text])
+    }
+
     func testToggleLabelFollowsTheStateInBothLanguages() {
         let english = StatusMenuCopy(language: .english)
         let spanish = StatusMenuCopy(language: .spanish)

@@ -310,6 +310,7 @@ public final class DictationController: ObservableObject {
     private let modes: ModesStore
     private let textInjector: TextInserting
     private let liveTextInjector: LiveTextInserting
+    private let copyToClipboard: @MainActor (String) -> Bool
     private let textTranslator: TextTranslating
     private let translationTarget: () -> TranslationTarget
     private let deliveryMode: () -> DictationDeliveryMode
@@ -350,6 +351,10 @@ public final class DictationController: ObservableObject {
         modes: ModesStore,
         textInjector: TextInserting = SystemTextInjector(),
         liveTextInjector: LiveTextInserting? = nil,
+        copyToClipboard: @escaping @MainActor (String) -> Bool = { text in
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        },
         textTranslator: TextTranslating = PassthroughTextTranslator(),
         translationTarget: @escaping () -> TranslationTarget = {
             SettingsStore.shared.translationTarget
@@ -382,6 +387,7 @@ public final class DictationController: ObservableObject {
             modes: modes,
             textInjector: textInjector,
             liveTextInjector: liveTextInjector,
+            copyToClipboard: copyToClipboard,
             textTranslator: textTranslator,
             translationTarget: translationTarget,
             deliveryMode: deliveryMode,
@@ -403,6 +409,10 @@ public final class DictationController: ObservableObject {
         modes: ModesStore,
         textInjector: TextInserting,
         liveTextInjector: LiveTextInserting? = nil,
+        copyToClipboard: @escaping @MainActor (String) -> Bool = { text in
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        },
         textTranslator: TextTranslating = PassthroughTextTranslator(),
         translationTarget: @escaping () -> TranslationTarget = {
             SettingsStore.shared.translationTarget
@@ -437,6 +447,7 @@ public final class DictationController: ObservableObject {
         self.modes = modes
         self.textInjector = textInjector
         self.liveTextInjector = liveTextInjector ?? SystemLiveTextInjector()
+        self.copyToClipboard = copyToClipboard
         self.textTranslator = textTranslator
         self.translationTarget = translationTarget
         self.deliveryMode = deliveryMode
@@ -515,6 +526,53 @@ public final class DictationController: ObservableObject {
         guard let pendingEngine else { return }
         self.pendingEngine = nil
         apply(engine: pendingEngine.engine, configurationID: pendingEngine.configurationID)
+    }
+
+    /// Inserts a saved transcription directly into the currently focused field
+    /// without leaving it on the clipboard, or copies it to the clipboard when
+    /// no text field is selected.
+    public func insertRecent(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard session == nil else {
+            _ = copyToClipboard(text)
+            NuviSound.copied()
+            return
+        }
+        let report = await textInjector.insert(text, restoreClipboard: true)
+        guard session == nil else { return }
+        switch report.result {
+        case .inserted:
+            NuviSound.pasted()
+            showTransientDeliveryFeedback(.inserted)
+        case .clipboardOnly(let reason):
+            NuviLog.write("Nuvi/recent: \(reason)")
+            NuviSound.copied()
+            showTransientDeliveryFeedback(.copied)
+        case .manualFallback:
+            _ = copyToClipboard(text)
+            NuviSound.copied()
+            showTransientDeliveryFeedback(.copied)
+        }
+    }
+
+    private func showTransientDeliveryFeedback(_ completionState: DictationState) {
+        cancelCompletionFeedback()
+        state = completionState
+        let token = UUID()
+        completionToken = token
+        completionCancellation = completionScheduler.schedule(
+            after: CompletionFeedback.duration
+        ) { [weak self] in
+            guard let self,
+                self.completionToken == token,
+                self.session == nil,
+                self.state == completionState
+            else { return }
+            self.completionCancellation = nil
+            self.completionToken = nil
+            self.state = .idle
+        }
     }
 
     /// Hotkey / menu entry point: start when idle, stop when listening.

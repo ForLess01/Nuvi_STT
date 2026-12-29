@@ -49,7 +49,6 @@ private struct DictationPage: View {
     @ObservedObject var history: HistoryStore
     @ObservedObject var modes: ModesStore
     let copy: StatusMenuCopy
-    @State private var copiedID: UUID?
 
     var body: some View {
         toggleRow
@@ -150,32 +149,23 @@ private struct DictationPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(items, id: \.id) { item in
                     Button {
-                        copyItem(item)
+                        model.selectRecent(item)
                     } label: {
                         HStack(spacing: 8) {
                             Text(item.title).lineLimit(1).truncationMode(.tail)
                             Spacer(minLength: 0)
-                            Image(systemName: copiedID == item.id ? "checkmark" : "doc.on.doc")
+                            Image(systemName: "text.insert")
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(copiedID == item.id ? .primary : .secondary)
+                                .foregroundStyle(.secondary)
                                 .frame(width: 16, height: 18)
                         }
                     }
                     .buttonStyle(HighlightButtonStyle())
-                    .help(copy.copyTranscription)
+                    .help(copy.insertTranscription)
                     .accessibilityLabel(item.title)
-                    .accessibilityHint(copiedID == item.id ? copy.copied : copy.copyTranscription)
+                    .accessibilityHint(copy.insertTranscription)
                 }
             }
-        }
-    }
-
-    private func copyItem(_ item: RecentTranscriptionsMenuModel.Item) {
-        guard model.copy(item) else { return }
-        copiedID = item.id
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.2))
-            if copiedID == item.id { copiedID = nil }
         }
     }
 
