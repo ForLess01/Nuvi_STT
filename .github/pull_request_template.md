@@ -4,5 +4,5 @@
 
 ## How it was checked
 
-- [ ] `swift test`
+- [ ] `bun fmt`, `bun lint` and `bun test`
 - [ ] Tried in the app, if it touches audio, insertion, hotkeys or the interface

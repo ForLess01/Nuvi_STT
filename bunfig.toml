@@ -1,0 +1,13 @@
+[install]
+exact = true
+
+[test]
+root = "Tests"
+
+[fmt]
+printWidth = 120
+# Long tables would be padded with spaces up to the longest cell.
+ignorePatterns = ["*.md"]
+
+[lint]
+typeAware = true

@@ -75,14 +75,14 @@ must already exist. `verify-app.sh APP` accepts `--identity SHA1`, `--team TEAMI
 The installer does not launch the app, change trust/quarantine/privacy settings,
 or notarize it. A valid development signature is not Gatekeeper approval.
 
-Run the offline distribution regression suite (Python standard library only):
+Run the offline tests of these scripts:
 
 ```bash
-python3 Tests/ScriptTests/test_distribution.py
+bun test distribution
 ```
 
-The suite uses disposable app fixtures and mocked signing/build/process tools;
-it does not access private signing keys or replace the real installed app.
+They use disposable apps and simulated signing, build and process tools. They do
+not read private signing keys or replace the real installed app.
 
 ## Architecture
 
@@ -157,20 +157,36 @@ download on a load error. A corrupt model instead produces an actionable error;
 use Settings to delete and download that model again. Keep the adapters aligned
 with the pinned SDK configuration when updating dependencies.
 
+## Commands
+
+The app is Swift, built with Xcode's tools. [Bun](https://bun.com) 1.5 or later runs
+the checks of the project and its scripts. Install it with
+`brew install oven-sh/bun/bun`, then run `bun install` once.
+
+| Command | Swift | Scripts and their tests |
+| --- | --- | --- |
+| `bun test` | `swift test`, as one more test | The tests of building, verifying and installing |
+| `bun lint` | `swift format lint`, with style and formatting | Bun's linter, with the rules that need types |
+| `bun check` | Compiles the app and its tests | Bun's type checker |
+| `bun fmt` | `swift format` | Bun's formatter |
+
+`bun fmt --check` only says what is not formatted. The options are in
+[`.swift-format`](../.swift-format) and [`bunfig.toml`](../bunfig.toml).
+
+One commit formatted the whole code at once. So that `git blame` skips it, run
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`; GitHub already does.
+
 ## Tests
 
-Run deterministic tests with SwiftPM:
+`bun test` runs everything. While you work on something, choose a part:
 
 ```bash
-swift test
+swift test --filter PillViewTests
+bun test distribution
 ```
 
-Distribution scripts also have offline failure-injection tests. They use only
-temporary apps and mocked signing tools, never `/Applications` or the keychain:
-
-```bash
-python3 -m unittest discover -s Tests/ScriptTests -v
-```
+The tests of the scripts provoke failures on purpose. They use only temporary apps
+and simulated signing tools, never `/Applications` or the keychain.
 
 Bundle copy verification compares payload, ownership, modes, symlinks, ACLs and
 extended attributes, including quarantine. It excludes only the exact

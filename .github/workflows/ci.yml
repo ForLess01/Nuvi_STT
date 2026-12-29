@@ -8,13 +8,22 @@ permissions:
   contents: read
 
 jobs:
-  tests:
-    name: Swift tests
+  lint:
+    name: Format and lint
     runs-on: macos-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Run tests
-        run: swift test
-      - name: Test distribution failure recovery with isolated fixtures
-        run: python3 -m unittest discover -s Tests/ScriptTests -v
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun fmt --check
+      - run: bun lint
+
+  test:
+    name: Types and tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun check
+      - run: bun test --max-concurrency=6

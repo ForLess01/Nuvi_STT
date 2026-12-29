@@ -1,0 +1,15 @@
+{
+  "name": "nuvi",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "check": "bun scripts/dev.ts check",
+    "fmt": "bun scripts/dev.ts fmt",
+    "lint": "bun scripts/dev.ts lint"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0"
+  }
+}

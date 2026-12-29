@@ -15,11 +15,12 @@ Do not attach recordings, transcriptions or screenshots with private text.
 
 1. For something large, open an issue first, so nobody works on it twice.
 2. Fork the repository and create a branch from `main`.
-3. Build it and run the tests, as the [development guide](docs/development.md) explains:
+3. Build it as the [development guide](docs/development.md) explains, and before you finish run:
 
    ```bash
-   swift test
-   python3 -m unittest discover -s Tests/ScriptTests
+   bun fmt    # writes the format of the project
+   bun lint
+   bun test   # Swift and scripts
    ```
 
 4. Open a pull request that says what changes for the person who uses Nuvi.
