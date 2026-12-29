@@ -1,0 +1,48 @@
+name: Problem
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what Nuvi did. Leave private text out.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Nuvi
+      description: It is in Settings → Home.
+      placeholder: 2.5.1
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS
+      placeholder: MacBook Air M2, macOS 26.1
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      options: [SpeechAnalyzer, Auto, WhisperKit, Parakeet, I do not know]
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App you were writing in
+  - type: input
+    id: code
+    attributes:
+      label: Code in the pill
+      placeholder: NUVI-O01
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Optional. The development guide explains how to read it.
+      render: text
