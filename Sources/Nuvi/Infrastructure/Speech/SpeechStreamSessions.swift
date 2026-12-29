@@ -92,11 +92,31 @@ enum SpeechStreamSessions {
         audio: AsyncStream<AVAudioPCMBuffer>,
         reportingPartials: Bool,
         minimumSamples: Int = 16_000,
-        cadence: Int = 4_800,
-        segmentSamples: Int = 14 * 16_000,
+        cadence: Int? = nil,
+        segmentSamples: Int? = nil,
         decode: @escaping @Sendable ([Float]) async throws -> [HeardWord]
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
-        AsyncThrowingStream { continuation in
+        incremental(
+            audio: audio,
+            reportingPartials: reportingPartials,
+            minimumSamples: minimumSamples,
+            cadence: cadence,
+            segmentSamples: segmentSamples,
+            decode: { samples, _ in try await decode(samples) }
+        )
+    }
+
+    static func incremental(
+        audio: AsyncStream<AVAudioPCMBuffer>,
+        reportingPartials: Bool,
+        minimumSamples: Int = 16_000,
+        cadence: Int? = nil,
+        segmentSamples: Int? = nil,
+        decode: @escaping @Sendable ([Float], Bool) async throws -> [HeardWord]
+    ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
+        let resolvedCadence = cadence ?? (reportingPartials ? 6_400 : 4_800)
+        let resolvedSegmentSamples = segmentSamples ?? (reportingPartials ? 10 * 16_000 : 14 * 16_000)
+        return AsyncThrowingStream { continuation in
             let task = Task {
                 let intake = SegmentedIntake()
                 // A busy decoder keeps only one pending refresh.
@@ -109,7 +129,7 @@ enum SpeechStreamSessions {
                         let count = await intake.append(buffer)
                         guard count >= next else { continue }
                         refresh.yield(())
-                        next = count + cadence
+                        next = count + resolvedCadence
                     }
                 }
                 do {
@@ -118,24 +138,44 @@ enum SpeechStreamSessions {
                             operation: {
                                 var transcript = SegmentedTranscript()
                                 var settled = SettledWords()
+                                var lastEmitted = ""
+                                func emitPartial(_ candidate: String) {
+                                    let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !trimmed.isEmpty, trimmed != lastEmitted else { return }
+                                    lastEmitted = trimmed
+                                    continuation.yield(.partial(trimmed))
+                                }
+
                                 for await _ in refreshes {
                                     try Task.checkCancellation()
-                                    let text: String
                                     // A segment that fails is kept, and tried again with the next refresh.
-                                    if let segment = await intake.segment(of: segmentSamples) {
-                                        guard let words = try? await decode(segment) else { continue }
-                                        text = transcript.text(with: words)
-                                        await intake.drop(transcript.close(words, in: segment, keeping: minimumSamples))
+                                    if let segment = await intake.segment(of: resolvedSegmentSamples) {
+                                        guard let words = try? await decode(segment, true) else { continue }
+                                        let closed = transcript.closeWithDetail(
+                                            words, in: segment, keeping: minimumSamples
+                                        )
+                                        await intake.drop(closed.dropCount)
+                                        if reportingPartials {
+                                            // Carry over only words already shown past the segment cut
+                                            // so the next open segment starts fresh with zero drift.
+                                            let carried = settled.carryOver(afterClosing: closed.closedWordCount)
+                                            settled = SettledWords(initialGiven: carried)
+                                            let combined = [transcript.closedText, carried.joined(separator: " ")]
+                                                .filter { !$0.isEmpty }
+                                                .joined(separator: " ")
+                                            emitPartial(combined)
+                                        }
                                     } else if reportingPartials,
                                         let segment = await intake.segmentWithNews(minimum: minimumSamples)
                                     {
-                                        guard let words = try? await decode(segment) else { continue }
-                                        text = transcript.text(with: words)
-                                    } else {
-                                        continue
-                                    }
-                                    if reportingPartials, let text = settled.update(with: text) {
-                                        continuation.yield(.partial(text))
+                                        guard let words = try? await decode(segment, false) else { continue }
+                                        let openTokens = transcript.openWords(from: words).map(\.text)
+                                        if let openText = settled.update(withWords: openTokens) {
+                                            let combined = [transcript.closedText, openText]
+                                                .filter { !$0.isEmpty }
+                                                .joined(separator: " ")
+                                            emitPartial(combined)
+                                        }
                                     }
                                 }
                                 try await producer.value
@@ -146,11 +186,13 @@ enum SpeechStreamSessions {
                                 var isFinished = false
                                 while !isFinished {
                                     try Task.checkCancellation()
-                                    let full = await intake.segment(of: segmentSamples)
+                                    let full = await intake.segment(of: resolvedSegmentSamples)
                                     let segment: [Float]
                                     if let full { segment = full } else { segment = await intake.pending }
                                     var words: [HeardWord] = []
-                                    do { words = try await decodeTwice(segment, with: decode) } catch {
+                                    do {
+                                        words = try await decodeTwice(segment) { try await decode($0, true) }
+                                    } catch {
                                         try Task.checkCancellation()
                                         // The rest of a long recording is worth more than an error.
                                         NuviLog.write("Nuvi/speech: a segment could not be transcribed: \(error)")
@@ -223,6 +265,13 @@ struct SegmentedTranscript {
     /// How the first word of the next segment is written when it does not start a sentence.
     private var continuation: HeardWord?
 
+    var closedText: String { closed.joined(separator: " ") }
+
+    /// The current open segment's words, adjusted for sentence continuation.
+    func openWords(from words: [HeardWord]) -> [HeardWord] {
+        joining(words)
+    }
+
     /// The whole text, with the words heard so far in the current segment.
     func text(with words: [HeardWord]) -> String {
         (closed + joining(words).map(\.text)).joined(separator: " ")
@@ -230,8 +279,16 @@ struct SegmentedTranscript {
 
     /// Keeps the words up to the best place to stop, and returns where that is.
     mutating func close(_ words: [HeardWord], in samples: [Float], keeping tail: Int) -> Int {
+        closeWithDetail(words, in: samples, keeping: tail).dropCount
+    }
+
+    /// Closes the segment and reports both the sample cut point and how many
+    /// open-segment words were moved into `closed`.
+    mutating func closeWithDetail(
+        _ words: [HeardWord], in samples: [Float], keeping tail: Int
+    ) -> (dropCount: Int, closedWordCount: Int) {
         let words = joining(words)
-        guard !words.isEmpty else { return max(1, samples.count - tail) }
+        guard !words.isEmpty else { return (max(1, samples.count - tail), 0) }
 
         // The last word may be incomplete, and a very early stop would repeat work.
         let places = words.indices.dropLast().filter {
@@ -242,14 +299,19 @@ struct SegmentedTranscript {
             ?? places.last { words[$0].endsClause }
             ?? places.max { words[$0 + 1].start - words[$0].end < words[$1 + 1].start - words[$1].end }
         guard let place else {
-            let end = SpeechStreamSessions.pause(in: samples, from: samples.count / 2, to: max(samples.count / 2, samples.count - tail))
-            closed += words.filter { $0.start < end }.map(\.text)
+            let end = SpeechStreamSessions.pause(
+                in: samples, from: samples.count / 2, to: max(samples.count / 2, samples.count - tail)
+            )
+            let kept = words.filter { $0.start < end }.map(\.text)
+            closed += kept
             continuation = nil
-            return end
+            return (end, kept.count)
         }
-        closed += words[...place].map(\.text)
+        let kept = words[...place].map(\.text)
+        closed += kept
         continuation = words[place].endsSentence ? nil : words[place + 1]
-        return SpeechStreamSessions.pause(in: samples, from: words[place].end, to: words[place + 1].start)
+        let cut = SpeechStreamSessions.pause(in: samples, from: words[place].end, to: words[place + 1].start)
+        return (cut, kept.count)
     }
 
     /// The model starts every segment with a capital letter.
@@ -265,13 +327,85 @@ struct SettledWords {
     private var previous: [String] = []
     private var given: [String] = []
 
+    init(initialGiven: [String] = []) {
+        given = initialGiven
+        previous = initialGiven
+    }
+
     mutating func update(with hypothesis: String) -> String? {
         let words = hypothesis.split(whereSeparator: \.isWhitespace).map(String.init)
-        let agreed = zip(previous, words).prefix { Self.isSame($0, $1) }.count
+        return update(withWords: words)
+    }
+
+    mutating func update(withWords words: [String]) -> String? {
+        let agreedCount = zip(previous, words).prefix { Self.isSame($0, $1) }.count
         previous = words
-        guard agreed > given.count else { return nil }
-        given += words[given.count..<agreed]
+        guard agreedCount > 0 else { return nil }
+        var agreed = Array(words.prefix(agreedCount))
+
+        // Mid-sentence pauses make batch models predict a trailing period on the
+        // very last word. Strip a single trailing period at the live edge until
+        // a following word confirms a real sentence boundary.
+        if agreedCount == words.count, let last = agreed.last {
+            agreed[agreed.count - 1] = Self.stripTrailingEdgePeriod(last)
+        }
+
+        if given.isEmpty {
+            given = agreed
+            return given.joined(separator: " ")
+        }
+
+        // Fast path: the agreed prefix still begins with everything already given.
+        if agreed.count > given.count, zip(given, agreed).allSatisfy(Self.isSame) {
+            given += agreed[given.count...]
+            return given.joined(separator: " ")
+        }
+
+        // If an earlier word split or merged ("a ver" <-> "haber"), align on the
+        // tail of `given` so subsequent words are neither skipped nor duplicated.
+        guard let nextIndex = Self.alignedNextIndex(after: given, in: agreed),
+            nextIndex < agreed.count
+        else { return nil }
+        given += agreed[nextIndex...]
         return given.joined(separator: " ")
+    }
+
+    /// Returns any words already emitted past a segment boundary so they carry
+    /// cleanly into the next segment without blinking or being duplicated.
+    func carryOver(afterClosing closedWordCount: Int) -> [String] {
+        guard closedWordCount < given.count else { return [] }
+        return Array(given[max(0, closedWordCount)...])
+    }
+
+    private static func stripTrailingEdgePeriod(_ word: String) -> String {
+        guard word.hasSuffix("."), !word.hasSuffix("..") else { return word }
+        let stripped = String(word.dropLast())
+        return stripped.isEmpty ? word : stripped
+    }
+
+    private static func alignedNextIndex(after given: [String], in agreed: [String]) -> Int? {
+        let maxAnchor = min(4, given.count, agreed.count)
+        guard maxAnchor > 0 else { return nil }
+        for length in stride(from: maxAnchor, through: 1, by: -1) {
+            let needle = given.suffix(length)
+            let targetEnd = given.count
+            let maxStart = agreed.count - length
+            guard maxStart >= 0 else { continue }
+            var bestEnd: Int?
+            var bestDistance = Int.max
+            for start in 0...maxStart {
+                if zip(needle, agreed[start..<(start + length)]).allSatisfy(isSame) {
+                    let end = start + length
+                    let distance = abs(end - targetEnd)
+                    if distance < bestDistance {
+                        bestDistance = distance
+                        bestEnd = end
+                    }
+                }
+            }
+            if let bestEnd { return bestEnd }
+        }
+        return nil
     }
 
     private static func isSame(_ left: String, _ right: String) -> Bool {

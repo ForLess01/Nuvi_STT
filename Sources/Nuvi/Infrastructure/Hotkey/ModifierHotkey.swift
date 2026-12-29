@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// A modifier-only global hotkey (e.g. hold ⌘ to talk), detected via
 /// flagsChanged. Carbon's RegisterEventHotKey can't express modifier-only
@@ -48,7 +49,9 @@ public final class ModifierHotkey {
         mask: NSEvent.ModifierFlags,
         activationDelay: TimeInterval? = nil,
         watchdogInterval: TimeInterval = 0.04,
-        currentModifierFlags: @escaping () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags },
+        currentModifierFlags: @escaping () -> NSEvent.ModifierFlags = {
+            ModifierHotkey.physicalModifierFlags()
+        },
         installGlobal: @escaping MonitorInstaller = { mask, handler in
             NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handler)
         },
@@ -82,7 +85,7 @@ public final class ModifierHotkey {
         unregister()
         guard !mask.isEmpty else { return false }
         add(.flagsChanged) { [weak self] in self?.handleFlags($0) }
-        add(.keyDown) { [weak self] _ in self?.handleKeyDownOrSystemDefined() }
+        add(.keyDown) { [weak self] event in self?.handleKeyDown(event) }
         add(.systemDefined) { [weak self] event in
             guard let self else { return }
             if event.subtype.rawValue == Self.mediaKeySubtype {
@@ -117,6 +120,11 @@ public final class ModifierHotkey {
 
     internal var isActive: Bool { isDown }
 
+    internal func handleKeyDown(_ event: NSEvent) {
+        guard !SyntheticKeyboardEvent.isSynthetic(event) else { return }
+        handleKeyDownOrSystemDefined()
+    }
+
     internal func handleKeyDownOrSystemDefined() {
         cancelPending()
         if isDown {
@@ -125,7 +133,42 @@ public final class ModifierHotkey {
         }
     }
 
+    /// Reads the physical keyboard hardware state from `.hidSystemState` so
+    /// synthetic `⌘V` / `Delete` events posted during Live dictation never
+    /// masquerade as a physical modifier release.
+    public static func physicalModifierFlags() -> NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        let hidFlags = CGEventSource.flagsState(.hidSystemState)
+        if CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Function))
+            || hidFlags.contains(.maskSecondaryFn)
+        {
+            flags.insert(.function)
+        }
+        if CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Command))
+            || CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_RightCommand))
+        {
+            flags.insert(.command)
+        }
+        if CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Option))
+            || CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_RightOption))
+        {
+            flags.insert(.option)
+        }
+        if CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Control))
+            || CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_RightControl))
+        {
+            flags.insert(.control)
+        }
+        if CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Shift))
+            || CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_RightShift))
+        {
+            flags.insert(.shift)
+        }
+        return flags
+    }
+
     private func handleFlags(_ event: NSEvent) {
+        guard !SyntheticKeyboardEvent.isSynthetic(event) else { return }
         handleFlagsChanged(event.modifierFlags)
     }
 
@@ -146,7 +189,19 @@ public final class ModifierHotkey {
             pending = work
             DispatchQueue.main.asyncAfter(deadline: .now() + activationDelay, execute: work)
         } else {
+            // WindowServer can emit a synthetic flagsChanged when Nuvi posts
+            // Cmd+V or Delete during Live mode. If the physical modifier key is
+            // still held down, ignore that transient event.
+            if isDown,
+                SyntheticKeyboardEvent.isRecentlyPosting,
+                currentModifierFlags().intersection(KeyCombo.relevantMask) == mask
+            {
+                return
+            }
             // Combo broken (released or changed).
+            if isDown {
+                NuviLog.write("Nuvi/hotkey: push to talk released (flagsChanged)")
+            }
             handleRelease()
         }
     }
@@ -162,8 +217,10 @@ public final class ModifierHotkey {
         )
         timer.setEventHandler { [weak self] in
             guard let self, self.isDown else { return }
+            guard !SyntheticKeyboardEvent.isRecentlyPosting else { return }
             let current = self.currentModifierFlags().intersection(KeyCombo.relevantMask)
             if current != self.mask {
+                NuviLog.write("Nuvi/hotkey: push to talk released (watchdog)")
                 self.handleRelease()
             }
         }

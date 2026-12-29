@@ -667,4 +667,69 @@ final class TextInjectorTests: XCTestCase {
             )
         }
     }
+
+    func testClampedLiveBackspaceNeverCrossesPreExistingText() {
+        // Dropped paste: field still contains only the user's pre-existing words.
+        XCTAssertEqual(
+            TextInjector.clampedLiveBackspaceCount(
+                requested: 12,
+                trackedCount: 12,
+                initialValue: "dos palabras ",
+                currentValue: "dos palabras "
+            ),
+            0
+        )
+        // Partial insertion: only 2 characters landed beyond pre-existing words.
+        XCTAssertEqual(
+            TextInjector.clampedLiveBackspaceCount(
+                requested: 10,
+                trackedCount: 10,
+                initialValue: "dos palabras ",
+                currentValue: "dos palabras ho"
+            ),
+            2
+        )
+        // Unreadable canvas/web field: falls back to tracked live characters only.
+        XCTAssertEqual(
+            TextInjector.clampedLiveBackspaceCount(
+                requested: 10,
+                trackedCount: 4,
+                initialValue: nil,
+                currentValue: nil
+            ),
+            4
+        )
+    }
+
+    func testLiveDeliveryConfirmationAcceptsUnavailableReadbackForCanvasTargets() {
+        XCTAssertEqual(
+            TextInjector.liveDeliveryConfirmation(updateSucceeded: true, readback: .confirmed),
+            .inserted
+        )
+        XCTAssertEqual(
+            TextInjector.liveDeliveryConfirmation(updateSucceeded: true, readback: .unavailable),
+            .inserted
+        )
+        XCTAssertEqual(
+            TextInjector.liveDeliveryConfirmation(updateSucceeded: true, readback: .unconfirmed),
+            .clipboardOnly
+        )
+        XCTAssertEqual(
+            TextInjector.liveDeliveryConfirmation(updateSucceeded: false, readback: .unavailable),
+            .clipboardOnly
+        )
+    }
+
+    func testLivePasteMarksClipboardAsTransientEvenWithoutAutoRestore() {
+        let pasteboard = NSPasteboard(name: .init("NuviTests.TextInjector.\(UUID().uuidString)"))
+        XCTAssertTrue(
+            TextInjector.pasteViaClipboard(
+                "live partial",
+                restoreClipboard: false,
+                markTransient: true,
+                pasteboard: pasteboard,
+                sendPaste: { true }
+            ))
+        XCTAssertTrue(pasteboard.types?.contains(TextInjector.transientType) == true)
+    }
 }

@@ -39,10 +39,37 @@ public enum TextInjector {
         case clipboardOnly
     }
 
+    enum LiveReadbackState: Equatable {
+        case confirmed
+        case unconfirmed
+        case unavailable
+    }
+
+    enum LiveTargetKind: Equatable {
+        case nativeAX
+        case editableSynthetic(isWebOrAI: Bool)
+        case canvasSynthetic
+    }
+
+    enum LiveBeginAttempt {
+        case started(LiveSession)
+        case retryAfterAccessibilityWake(pid: pid_t)
+        case unavailable
+    }
+
+    private enum NativeAXRevisionOutcome {
+        case applied
+        case fallbackToSynthetic
+        case targetLost
+    }
+
     @MainActor
     final class LiveSession {
         let processIdentifier: pid_t
+        let frontmostBundleID: String
         let editableElement: AXUIElement?
+        let windowElement: AXUIElement?
+        var targetKind: LiveTargetKind
         var clipboardSnapshot: PasteboardSnapshot?
         let hooks: LiveHooks?
         var hasCapturedClipboard = false
@@ -51,24 +78,50 @@ public enum TextInjector {
         var isValid = true
         var lastClipboardWrite: String?
         var lastUpdateWasVerified = false
+        var lastUpdateReadback: LiveReadbackState = .unavailable
+        let initialReadableValue: String?
+        var nativeAnchorLocation = 0
+        var nativePendingSelectionLength = 0
+        var nativeInsertedUTF16Length = 0
+
+        var isWebOrAI: Bool {
+            if case .editableSynthetic(let webOrAI) = targetKind { return webOrAI }
+            return false
+        }
 
         init(
             processIdentifier: pid_t,
-            editableElement: AXUIElement,
+            frontmostBundleID: String = "",
+            editableElement: AXUIElement?,
+            windowElement: AXUIElement? = nil,
+            targetKind: LiveTargetKind = .editableSynthetic(isWebOrAI: false),
+            initialReadableValue: String? = nil,
+            nativeAnchorLocation: Int = 0,
+            nativePendingSelectionLength: Int = 0,
             clipboardSnapshot: PasteboardSnapshot? = nil
         ) {
             hooks = nil
             self.processIdentifier = processIdentifier
+            self.frontmostBundleID = frontmostBundleID
             self.editableElement = editableElement
+            self.windowElement = windowElement
+            self.targetKind = targetKind
+            self.initialReadableValue = initialReadableValue
+            self.nativeAnchorLocation = nativeAnchorLocation
+            self.nativePendingSelectionLength = nativePendingSelectionLength
             self.clipboardSnapshot = clipboardSnapshot
         }
+
         init(hooks: LiveHooks) {
             self.hooks = hooks
             processIdentifier = 0
+            frontmostBundleID = ""
             editableElement = nil
+            windowElement = nil
+            targetKind = .editableSynthetic(isWebOrAI: false)
+            initialReadableValue = nil
             clipboardSnapshot = nil
         }
-
     }
 
     @MainActor
@@ -161,82 +214,511 @@ public enum TextInjector {
 
     @MainActor
     static func beginLiveSession() -> LiveSession? {
-        guard AXIsProcessTrusted() else { return nil }
+        if case .started(let session) = beginLiveSessionAttempt(allowAccessibilityWake: true) {
+            return session
+        }
+        return nil
+    }
+
+    @MainActor
+    static func beginLiveSessionAttempt(allowAccessibilityWake: Bool) -> LiveBeginAttempt {
+        guard AXIsProcessTrusted() else { return .unavailable }
+        guard let frontmostApp = NSWorkspace.shared.frontmostApplication,
+            frontmostApp.processIdentifier > 0
+        else { return .unavailable }
+        let frontmost = frontmostApp.bundleIdentifier ?? ""
+        let pid = frontmostApp.processIdentifier
+
         guard let element = focusedElement() else {
-            // Too late for this attempt; the next one finds the field.
-            turnOnAccessibility()
-            return nil
+            if allowAccessibilityWake, turnOnAccessibility() {
+                return .retryAfterAccessibilityWake(pid: pid)
+            }
+            return .unavailable
         }
 
-        guard let editable = editableElement(startingAt: element) else { return nil }
-        var targetProcessIdentifier: pid_t = 0
-        guard AXUIElementGetPid(editable, &targetProcessIdentifier) == .success,
-            targetProcessIdentifier > 0
-        else { return nil }
         let focusedRole = stringAttributeRead(element, kAXRoleAttribute as String)
         let focusedSubrole = stringAttributeRead(element, kAXSubroleAttribute as String)
-        let editableRole = stringAttributeRead(editable, kAXRoleAttribute as String)
-        let editableSubrole = stringAttributeRead(editable, kAXSubroleAttribute as String)
-        guard
-            classifyTargetSecurity(
-                focusedRole: focusedRole,
-                focusedSubrole: focusedSubrole,
-                editableRole: editableRole,
-                editableSubrole: editableSubrole
-            ) == .nonSecure
-        else { return nil }
-
-        return LiveSession(
-            processIdentifier: targetProcessIdentifier,
-            editableElement: editable
+        let editable = editableElement(startingAt: element)
+        let editableRole = editable.map { stringAttributeRead($0, kAXRoleAttribute as String) }
+        let editableSubrole = editable.map { stringAttributeRead($0, kAXSubroleAttribute as String) }
+        let security = classifyTargetSecurity(
+            focusedRole: focusedRole,
+            focusedSubrole: focusedSubrole,
+            editableRole: editableRole,
+            editableSubrole: editableSubrole
         )
+        guard security == .nonSecure else {
+            if security == .unknown, allowAccessibilityWake, turnOnAccessibility() {
+                return .retryAfterAccessibilityWake(pid: pid)
+            }
+            return .unavailable
+        }
+
+        let window = windowElement(of: element)
+
+        if let editable {
+            var targetProcessIdentifier: pid_t = 0
+            guard AXUIElementGetPid(editable, &targetProcessIdentifier) == .success,
+                targetProcessIdentifier > 0
+            else { return .unavailable }
+            let isInsideWebArea = containsWebArea(ancestorRoles: ancestorRoles(startingAt: element))
+            let isWebOrAI =
+                isAIEditorTarget(frontmost)
+                || isWebContext(
+                    frontmost: frontmost,
+                    focusedRole: focusedRole.stringValue ?? "",
+                    focusedSubrole: focusedSubrole.stringValue ?? "",
+                    isInsideWebArea: isInsideWebArea
+                )
+            let initialValue = readableSanitizedValue(of: editable)
+
+            if !isWebOrAI,
+                let anchor = nativeAXAnchor(for: editable)
+            {
+                return .started(
+                    LiveSession(
+                        processIdentifier: targetProcessIdentifier,
+                        frontmostBundleID: frontmost,
+                        editableElement: editable,
+                        windowElement: window,
+                        targetKind: .nativeAX,
+                        initialReadableValue: initialValue,
+                        nativeAnchorLocation: anchor.location,
+                        nativePendingSelectionLength: anchor.length
+                    ))
+            }
+
+            return .started(
+                LiveSession(
+                    processIdentifier: targetProcessIdentifier,
+                    frontmostBundleID: frontmost,
+                    editableElement: editable,
+                    windowElement: window,
+                    targetKind: .editableSynthetic(isWebOrAI: isWebOrAI),
+                    initialReadableValue: initialValue
+                ))
+        }
+
+        // Custom-rendered canvas editors and terminals (e.g. RULO, Ghostty, Zed)
+        // expose a generic non-secure container role rather than AXTextArea.
+        guard !IsSecureEventInputEnabled(),
+            shouldPasteIntoNonEditableTarget(
+                frontmost: frontmost,
+                focusedRole: focusedRole.stringValue ?? ""
+            )
+        else { return .unavailable }
+
+        return .started(
+            LiveSession(
+                processIdentifier: pid,
+                frontmostBundleID: frontmost,
+                editableElement: nil,
+                windowElement: window,
+                targetKind: .canvasSynthetic
+            ))
+    }
+
+    @MainActor
+    static func retryBeginLiveSession(for process: pid_t) async -> LiveSession? {
+        func isInFront() -> Bool {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == process
+        }
+        // Chromium / Electron apps build their AX tree asynchronously after
+        // AXManualAccessibility is enabled.
+        for _ in 0..<12 {
+            guard await waitForTarget(nanoseconds: 50_000_000, valid: isInFront) else { return nil }
+            if case .started(let session) = beginLiveSessionAttempt(allowAccessibilityWake: false) {
+                return session
+            }
+        }
+        return nil
     }
 
     @MainActor
     static func updateLiveSession(_ session: LiveSession, with text: String) async -> Bool {
         (try? await TextInsertionQueue.shared.run {
-            await reviseLiveSession(session, with: text)
+            await reviseLiveSession(session, with: text, verifyReadback: false)
         }) ?? false
     }
 
     @MainActor
     fileprivate static func reviseLiveSession(
         _ session: LiveSession, with text: String,
-        removingCancelledText: Bool = false
+        removingCancelledText: Bool = false,
+        verifyReadback: Bool = true
     ) async -> Bool {
         func valid() -> Bool {
             !Task.isCancelled && (session.isValid || removingCancelledText) && liveTargetIsStillFocused(session)
         }
         guard valid() else { session.isValid = false; return false }
+
+        if session.hooks == nil, session.targetKind == .nativeAX {
+            switch await reviseNativeAXLiveSession(session, with: text, valid: valid) {
+            case .applied:
+                return true
+            case .targetLost:
+                session.isValid = false
+                return false
+            case .fallbackToSynthetic:
+                session.targetKind = .editableSynthetic(isWebOrAI: false)
+            }
+        }
+
         // Capture only after acquiring the output queue: a previous session's
         // queued rollback may still own the temporary clipboard at begin().
         if !session.hasCapturedClipboard {
             if let hooks = session.hooks { hooks.capture?() } else { session.clipboardSnapshot = originalClipboard(of: .general) }
             session.hasCapturedClipboard = true
         }
-        let revision = liveRevision(from: session.text, to: text)
-        for _ in 0..<revision.backspaceCount {
-            guard valid(), session.hooks?.backspace() ?? postBackspaces(1) else { return false }
-            // Record each posted mutation before suspending so cancellation can
-            // remove only what this session actually sent.
-            session.text.removeLast()
-            guard await livePause(session, nanoseconds: 4_000_000, valid: valid) else { return false }
+
+        let prePasteSnapshot: (value: String, hasProvenContent: Bool)? =
+            session.hooks == nil ? readableValueWithProvenance(of: session) : nil
+        var revision = liveRevision(from: session.text, to: text)
+
+        if revision.backspaceCount == 0, revision.suffix.isEmpty {
+            if verifyReadback {
+                let state = liveReadbackState(session, text: text)
+                session.lastUpdateReadback = state
+                session.lastUpdateWasVerified = state == .confirmed
+            }
+            return true
         }
-        if revision.backspaceCount > 0, !revision.suffix.isEmpty {
-            guard await livePause(session, nanoseconds: 20_000_000, valid: valid) else { return false }
+
+        var allowedBackspaces = revision.backspaceCount
+        if session.hooks == nil,
+            let prePaste = prePasteSnapshot,
+            prePaste.hasProvenContent,
+            let initial = session.initialReadableValue
+        {
+            allowedBackspaces = Self.clampedLiveBackspaceCount(
+                requested: revision.backspaceCount,
+                trackedCount: session.text.count,
+                initialValue: initial,
+                currentValue: prePaste.value
+            )
+            if prePaste.value == initial, !session.text.isEmpty {
+                // None of the previously tracked live text is in the field;
+                // never backspace into pre-existing content.
+                session.text = ""
+                revision = liveRevision(from: "", to: text)
+                allowedBackspaces = 0
+            }
+        }
+
+        let phantomDropped = revision.backspaceCount - allowedBackspaces
+        let replacedByAXSelection: Bool
+        if session.hooks == nil,
+            allowedBackspaces > 4,
+            selectLiveSuffixViaAX(
+                session,
+                characterCount: allowedBackspaces,
+                initialValue: session.initialReadableValue
+            )
+        {
+            // Selected only Nuvi's own live suffix via AXSelectedTextRange:
+            // a single Cmd+V (or single Delete when clearing) replaces it
+            // instantaneously without ever touching pre-existing text.
+            if revision.suffix.isEmpty {
+                guard valid(), postBackspaces(1, targetPID: session.processIdentifier) else { return false }
+            }
+            let removeCount = min(allowedBackspaces, session.text.count)
+            session.text.removeLast(removeCount)
+            replacedByAXSelection = true
+        } else {
+            replacedByAXSelection = false
+            // Batch synthetic backspaces on live runs so multi-word polish feels
+            // instant instead of ticking letter-by-letter, while preserving
+            // per-backspace pauses for unit-test hooks.
+            let batchSize = session.hooks == nil ? 8 : 1
+            var sentInBatch = 0
+            for index in 0..<allowedBackspaces {
+                guard valid(),
+                    session.hooks?.backspace() ?? postBackspaces(1, targetPID: session.processIdentifier)
+                else { return false }
+                // Record each posted mutation before suspending so cancellation can
+                // remove only what this session actually sent.
+                if !session.text.isEmpty { session.text.removeLast() }
+                sentInBatch += 1
+                let isLast = index + 1 == allowedBackspaces
+                if session.hooks != nil {
+                    guard await livePause(session, nanoseconds: 4_000_000, valid: valid) else { return false }
+                } else if sentInBatch >= batchSize || isLast {
+                    sentInBatch = 0
+                    guard await livePause(session, nanoseconds: 2_000_000, valid: valid) else { return false }
+                }
+            }
+        }
+        if phantomDropped > 0 {
+            let removeCount = min(phantomDropped, session.text.count)
+            session.text.removeLast(removeCount)
+        }
+        if allowedBackspaces > 0, !replacedByAXSelection, !revision.suffix.isEmpty {
+            guard await livePause(session, nanoseconds: 12_000_000, valid: valid) else { return false }
         }
         if !revision.suffix.isEmpty {
+            let targetPID = session.processIdentifier
             guard valid(),
                 session.hooks?.paste(revision.suffix)
-                    ?? pasteViaClipboard(revision.suffix, restoreClipboard: false)
+                    ?? pasteViaClipboard(
+                        revision.suffix,
+                        restoreClipboard: false,
+                        markTransient: true,
+                        sendPaste: { sendPasteShortcut(targetPID: targetPID) }
+                    )
             else { return false }
             session.lastClipboardWrite = revision.suffix
             if session.hooks == nil { session.lastClipboardChangeCount = NSPasteboard.general.changeCount }
-            session.text += revision.suffix
+            if session.hooks != nil {
+                session.text += revision.suffix
+            }
         }
-        guard await livePause(session, nanoseconds: 100_000_000, valid: valid) else { return false }
-        session.lastUpdateWasVerified = liveReadbackContains(session, text: text) == true
+
+        if session.hooks != nil {
+            guard await livePause(session, nanoseconds: 100_000_000, valid: valid) else { return false }
+            let state = liveReadbackState(session, text: text)
+            session.lastUpdateReadback = state
+            session.lastUpdateWasVerified = state == .confirmed
+            return true
+        }
+
+        if !verifyReadback {
+            let pauseNanos: UInt64 = revision.suffix.isEmpty ? 12_000_000 : 30_000_000
+            guard await livePause(session, nanoseconds: pauseNanos, valid: valid) else { return false }
+            if !revision.suffix.isEmpty {
+                if let prePaste = prePasteSnapshot, prePaste.hasProvenContent,
+                    let postPaste = readableValueWithProvenance(of: session),
+                    postPaste.value == prePaste.value
+                {
+                    // Paste did not alter a provably readable field; keep
+                    // session.text accurate so a later revision cannot erase
+                    // pre-existing words.
+                    session.lastUpdateReadback = .unconfirmed
+                    session.lastUpdateWasVerified = false
+                } else {
+                    session.text += revision.suffix
+                    let state = liveReadbackState(session, text: text)
+                    session.lastUpdateReadback = state
+                    session.lastUpdateWasVerified = state == .confirmed
+                }
+            }
+            return true
+        }
+
+        // Final confirmation: poll briefly for slow apps to commit Cmd+V.
+        var finalState: LiveReadbackState = .unavailable
+        for attempt in 0..<5 {
+            let waitNanos: UInt64 = attempt == 0 ? 60_000_000 : 40_000_000
+            guard await livePause(session, nanoseconds: waitNanos, valid: valid) else { return false }
+            finalState = liveReadbackState(session, text: text)
+            if finalState == .confirmed || finalState == .unavailable { break }
+        }
+        if !revision.suffix.isEmpty {
+            let pasteDropped: Bool
+            if let prePaste = prePasteSnapshot, prePaste.hasProvenContent,
+                let postPaste = readableValueWithProvenance(of: session),
+                postPaste.value == prePaste.value
+            {
+                pasteDropped = true
+            } else {
+                pasteDropped = false
+            }
+            if !pasteDropped {
+                session.text += revision.suffix
+            } else {
+                finalState = .unconfirmed
+            }
+        }
+        session.lastUpdateReadback = finalState
+        session.lastUpdateWasVerified = finalState == .confirmed
         return true
+    }
+
+    /// Replaces only Nuvi's own UTF-16 range inside a native AX text control.
+    /// Never uses backspaces or the clipboard and cannot touch pre-existing text.
+    @MainActor
+    private static func reviseNativeAXLiveSession(
+        _ session: LiveSession,
+        with text: String,
+        valid: () -> Bool
+    ) async -> NativeAXRevisionOutcome {
+        guard valid(), let element = session.editableElement else { return .targetLost }
+        guard case .available(let rawBefore) = prewriteValue(from: stringAttributeRead(element, kAXValueAttribute as String))
+        else {
+            return session.text.isEmpty ? .fallbackToSynthetic : .targetLost
+        }
+        let beforeMetadata = editorTextMetadata(startingAt: element)
+        let before = sanitizedEditableValue(
+            rawBefore,
+            semanticPlaceholder: beforeMetadata.semanticPlaceholder,
+            committedCharacterCount: beforeMetadata.committedCharacterCount,
+            descriptionGhostTexts: beforeMetadata.descriptionGhostTexts
+        )
+        let beforeLen = (before as NSString).length
+
+        if session.nativeInsertedUTF16Length == 0,
+            let currentRange = selectedTextRange(of: element)
+        {
+            session.nativeAnchorLocation = min(max(0, currentRange.location), beforeLen)
+            session.nativePendingSelectionLength = min(
+                max(0, currentRange.length),
+                max(0, beforeLen - session.nativeAnchorLocation)
+            )
+        } else if let currentRange = selectedTextRange(of: element) {
+            let liveStart = session.nativeAnchorLocation
+            let liveEnd = liveStart + session.nativeInsertedUTF16Length
+            guard currentRange.location >= liveStart,
+                currentRange.location + currentRange.length <= liveEnd + 1
+            else {
+                return .targetLost
+            }
+        }
+
+        let anchor = min(max(0, session.nativeAnchorLocation), beforeLen)
+        let currentSpanLength =
+            session.nativeInsertedUTF16Length > 0
+            ? min(session.nativeInsertedUTF16Length, max(0, beforeLen - anchor))
+            : min(session.nativePendingSelectionLength, max(0, beforeLen - anchor))
+
+        let replaceRange: CFRange
+        let replacementText: String
+        let trackedUTF16 = (session.text as NSString).length
+        if session.nativeInsertedUTF16Length > 0, currentSpanLength == trackedUTF16 {
+            let common = commonUTF16PrefixLength(session.text, text)
+            let suffixStart = min(common, currentSpanLength)
+            replaceRange = CFRange(
+                location: anchor + suffixStart,
+                length: currentSpanLength - suffixStart
+            )
+            replacementText = (text as NSString).substring(from: suffixStart)
+        } else {
+            replaceRange = CFRange(location: anchor, length: currentSpanLength)
+            replacementText = text
+        }
+
+        if replaceRange.length == 0, replacementText.isEmpty {
+            session.lastUpdateReadback = .confirmed
+            session.lastUpdateWasVerified = true
+            return .applied
+        }
+
+        var targetRange = replaceRange
+        guard let axRange = AXValueCreate(.cfRange, &targetRange) else {
+            return session.text.isEmpty ? .fallbackToSynthetic : .targetLost
+        }
+        let selectStatus = AXUIElementSetAttributeValue(
+            element, kAXSelectedTextRangeAttribute as CFString, axRange
+        )
+        guard selectStatus == .success else {
+            return session.text.isEmpty ? .fallbackToSynthetic : .targetLost
+        }
+        let writeStatus = AXUIElementSetAttributeValue(
+            element, kAXSelectedTextAttribute as CFString, replacementText as CFString
+        )
+        guard writeStatus == .success else {
+            if writeStatus != .cannotComplete,
+                session.text.isEmpty,
+                stringAttributeRead(element, kAXValueAttribute as String) == .value(rawBefore)
+            {
+                return .fallbackToSynthetic
+            }
+            return .targetLost
+        }
+
+        // Wait briefly for the native control to publish its updated AXValue.
+        var afterValue = before
+        let expectedLen = beforeLen - replaceRange.length + (replacementText as NSString).length
+        for _ in 0..<4 {
+            if let read = readableSanitizedValue(of: element) {
+                afterValue = read
+                if (afterValue as NSString).length == expectedLen || afterValue != before {
+                    break
+                }
+            }
+            guard await livePause(session, nanoseconds: 15_000_000, valid: valid) else { return .targetLost }
+        }
+
+        if session.text.isEmpty, !replacementText.isEmpty, afterValue == before {
+            return .fallbackToSynthetic
+        }
+
+        let afterLen = (afterValue as NSString).length
+        let baseLenWithoutLive = max(0, beforeLen - currentSpanLength)
+        session.nativeAnchorLocation = anchor
+        session.nativePendingSelectionLength = 0
+        session.nativeInsertedUTF16Length = max(0, afterLen - baseLenWithoutLive)
+        session.text = text
+        moveCaret(of: element, to: anchor + session.nativeInsertedUTF16Length, in: afterValue)
+        session.lastUpdateReadback = .confirmed
+        session.lastUpdateWasVerified = true
+        return .applied
+    }
+
+    private static func commonUTF16PrefixLength(_ lhs: String, _ rhs: String) -> Int {
+        let a = Array(lhs.utf16)
+        let b = Array(rhs.utf16)
+        let limit = min(a.count, b.count)
+        var common = 0
+        while common < limit, a[common] == b[common] { common += 1 }
+        // Never split a surrogate pair in half.
+        if common > 0, common < a.count, UTF16.isLeadSurrogate(a[common - 1]) {
+            common -= 1
+        }
+        return common
+    }
+
+    /// Attempts to select strictly Nuvi's own trailing UTF-16 span in an editable
+    /// AX element (never crossing into pre-existing text) and verifies the target
+    /// honored the selection range before returning `true`.
+    @MainActor
+    private static func selectLiveSuffixViaAX(
+        _ session: LiveSession,
+        characterCount: Int,
+        initialValue: String?
+    ) -> Bool {
+        guard characterCount > 0,
+            let element = session.editableElement,
+            characterCount <= session.text.count
+        else { return false }
+        var rangeSettable: DarwinBoolean = false
+        guard
+            AXUIElementIsAttributeSettable(
+                element, kAXSelectedTextRangeAttribute as CFString, &rangeSettable
+            ) == .success,
+            rangeSettable.boolValue
+        else { return false }
+        guard let caret = selectedTextRange(of: element), caret.length == 0 else { return false }
+        let suffixString = String(session.text.suffix(characterCount))
+        let utf16Len = (suffixString as NSString).length
+        guard utf16Len > 0, caret.location >= utf16Len else { return false }
+        let startLocation = caret.location - utf16Len
+        if let initialValue {
+            let initialUTF16Len = (initialValue as NSString).length
+            guard startLocation >= initialUTF16Len else { return false }
+        }
+        var desired = CFRange(location: startLocation, length: utf16Len)
+        guard let axValue = AXValueCreate(.cfRange, &desired),
+            AXUIElementSetAttributeValue(
+                element, kAXSelectedTextRangeAttribute as CFString, axValue
+            ) == .success
+        else { return false }
+        guard let actual = selectedTextRange(of: element) else { return false }
+        return actual.location == startLocation && actual.length == utf16Len
+    }
+
+    /// Clamps requested live backspaces so a dropped or auto-shortened write can
+    /// never erase characters that existed in the field before Live started.
+    static func clampedLiveBackspaceCount(
+        requested: Int,
+        trackedCount: Int,
+        initialValue: String?,
+        currentValue: String?
+    ) -> Int {
+        let upperBound = min(max(0, requested), max(0, trackedCount))
+        guard upperBound > 0 else { return 0 }
+        guard let initialValue, let currentValue else { return upperBound }
+        if currentValue == initialValue { return 0 }
+        let added = max(0, currentValue.count - initialValue.count)
+        return min(upperBound, added)
     }
 
     @MainActor
@@ -290,7 +772,23 @@ public enum TextInjector {
         updateSucceeded: Bool,
         readbackVerified: Bool
     ) -> LiveDeliveryConfirmation {
-        updateSucceeded && readbackVerified ? .inserted : .clipboardOnly
+        liveDeliveryConfirmation(
+            updateSucceeded: updateSucceeded,
+            readback: readbackVerified ? .confirmed : .unconfirmed
+        )
+    }
+
+    static func liveDeliveryConfirmation(
+        updateSucceeded: Bool,
+        readback: LiveReadbackState
+    ) -> LiveDeliveryConfirmation {
+        guard updateSucceeded else { return .clipboardOnly }
+        switch readback {
+        case .confirmed, .unavailable:
+            return .inserted
+        case .unconfirmed:
+            return .clipboardOnly
+        }
     }
 
     @MainActor
@@ -573,31 +1071,109 @@ public enum TextInjector {
     @MainActor
     fileprivate static func liveTargetIsStillFocused(_ session: LiveSession) -> Bool {
         if let hooks = session.hooks { return hooks.validate() }
-        guard let original = session.editableElement,
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == session.processIdentifier,
-            let current = focusedElement(),
-            let currentEditable = editableElement(startingAt: current)
+        guard let app = NSWorkspace.shared.frontmostApplication,
+            app.processIdentifier == session.processIdentifier
         else { return false }
-        return CFEqual(currentEditable, original)
-            && classifyTargetSecurity(
-                focusedRole: stringAttributeRead(current, kAXRoleAttribute as String),
-                focusedSubrole: stringAttributeRead(current, kAXSubroleAttribute as String),
-                editableRole: stringAttributeRead(currentEditable, kAXRoleAttribute as String),
-                editableSubrole: stringAttributeRead(currentEditable, kAXSubroleAttribute as String)
-            ) == .nonSecure
+        guard let current = focusedElement() else { return false }
+        let currentEditable = editableElement(startingAt: current)
+        let security = classifyTargetSecurity(
+            focusedRole: stringAttributeRead(current, kAXRoleAttribute as String),
+            focusedSubrole: stringAttributeRead(current, kAXSubroleAttribute as String),
+            editableRole: currentEditable.map { stringAttributeRead($0, kAXRoleAttribute as String) },
+            editableSubrole: currentEditable.map { stringAttributeRead($0, kAXSubroleAttribute as String) }
+        )
+        guard security == .nonSecure else { return false }
+
+        switch session.targetKind {
+        case .nativeAX:
+            guard let original = session.editableElement, let currentEditable else { return false }
+            return CFEqual(currentEditable, original)
+        case .editableSynthetic(let isWebOrAI):
+            if !isWebOrAI {
+                guard let original = session.editableElement, let currentEditable else { return false }
+                return CFEqual(currentEditable, original)
+            }
+            guard sameWindow(original: session.windowElement, current: windowElement(of: current)) else {
+                return false
+            }
+            if currentEditable != nil { return true }
+            let role = stringAttribute(current, kAXRoleAttribute as String) ?? ""
+            let subrole = stringAttribute(current, kAXSubroleAttribute as String) ?? ""
+            let isInsideWebArea = containsWebArea(ancestorRoles: ancestorRoles(startingAt: current))
+            return isWebContext(
+                frontmost: app.bundleIdentifier ?? "",
+                focusedRole: role,
+                focusedSubrole: subrole,
+                isInsideWebArea: isInsideWebArea
+            )
+                || shouldPasteIntoNonEditableTarget(
+                    frontmost: app.bundleIdentifier ?? "",
+                    focusedRole: role
+                )
+        case .canvasSynthetic:
+            guard !IsSecureEventInputEnabled() else { return false }
+            guard sameWindow(original: session.windowElement, current: windowElement(of: current)) else {
+                return false
+            }
+            if currentEditable != nil { return true }
+            let role = stringAttribute(current, kAXRoleAttribute as String) ?? ""
+            return shouldPasteIntoNonEditableTarget(
+                frontmost: app.bundleIdentifier ?? "",
+                focusedRole: role
+            )
+        }
     }
 
     @MainActor
-    private static func liveReadbackContains(_ session: LiveSession, text: String) -> Bool? {
-        if let hooks = session.hooks { return hooks.readback(text) }
-        guard !text.isEmpty else { return true }
+    private static func liveReadbackState(_ session: LiveSession, text: String) -> LiveReadbackState {
+        if let hooks = session.hooks {
+            return hooks.readback(text) ? .confirmed : .unconfirmed
+        }
+        guard !text.isEmpty else { return .confirmed }
+        guard let element = session.editableElement else { return .unavailable }
+        guard case .value(let rawValue) = stringAttributeRead(element, kAXValueAttribute as String) else {
+            return .unavailable
+        }
+        let metadata = editorTextMetadata(startingAt: element)
+        // Web/Electron contenteditable views frequently expose an empty AXValue
+        // with no character-count attribute even after accepting Cmd+V.
+        if session.isWebOrAI, rawValue.isEmpty, metadata.committedCharacterCount == nil {
+            return .unavailable
+        }
+        let value = sanitizedEditableValue(
+            rawValue,
+            semanticPlaceholder: metadata.semanticPlaceholder,
+            committedCharacterCount: metadata.committedCharacterCount,
+            descriptionGhostTexts: metadata.descriptionGhostTexts
+        )
+        if value.contains(text) { return .confirmed }
+        let normalizedTarget = comparable(text)
+        if !normalizedTarget.isEmpty, comparable(value).contains(normalizedTarget) {
+            return .confirmed
+        }
+        return .unconfirmed
+    }
+
+    @MainActor
+    private static func readableSanitizedValue(of element: AXUIElement) -> String? {
+        guard case .value(let rawValue) = stringAttributeRead(element, kAXValueAttribute as String) else {
+            return nil
+        }
+        let metadata = editorTextMetadata(startingAt: element)
+        return sanitizedEditableValue(
+            rawValue,
+            semanticPlaceholder: metadata.semanticPlaceholder,
+            committedCharacterCount: metadata.committedCharacterCount,
+            descriptionGhostTexts: metadata.descriptionGhostTexts
+        )
+    }
+
+    @MainActor
+    private static func readableValueWithProvenance(of session: LiveSession) -> (value: String, hasProvenContent: Bool)? {
         guard let element = session.editableElement else { return nil }
-        guard
-            case .value(let rawValue) = stringAttributeRead(
-                element,
-                kAXValueAttribute as String
-            )
-        else { return nil }
+        guard case .value(let rawValue) = stringAttributeRead(element, kAXValueAttribute as String) else {
+            return nil
+        }
         let metadata = editorTextMetadata(startingAt: element)
         let value = sanitizedEditableValue(
             rawValue,
@@ -605,7 +1181,49 @@ public enum TextInjector {
             committedCharacterCount: metadata.committedCharacterCount,
             descriptionGhostTexts: metadata.descriptionGhostTexts
         )
-        return value.contains(text)
+        let hasProvenContent = !session.isWebOrAI || metadata.committedCharacterCount != nil || !value.isEmpty
+        return (value, hasProvenContent)
+    }
+
+    @MainActor
+    private static func nativeAXAnchor(for element: AXUIElement) -> CFRange? {
+        var settable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
+            settable.boolValue
+        else { return nil }
+        var rangeSettable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &rangeSettable) == .success,
+            rangeSettable.boolValue
+        else { return nil }
+        guard case .available = prewriteValue(from: stringAttributeRead(element, kAXValueAttribute as String)) else {
+            return nil
+        }
+        return selectedTextRange(of: element)
+    }
+
+    private static func windowElement(of element: AXUIElement) -> AXUIElement? {
+        var ref: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &ref) == .success,
+            let raw = ref,
+            CFGetTypeID(raw) == AXUIElementGetTypeID()
+        {
+            return (raw as! AXUIElement)
+        }
+        var current: AXUIElement? = element
+        var depth = 0
+        while let candidate = current, depth < 40 {
+            if stringAttribute(candidate, kAXRoleAttribute as String) == "AXWindow" {
+                return candidate
+            }
+            current = parent(of: candidate)
+            depth += 1
+        }
+        return nil
+    }
+
+    private static func sameWindow(original: AXUIElement?, current: AXUIElement?) -> Bool {
+        guard let original, let current else { return true }
+        return CFEqual(original, current)
     }
 
     @MainActor
@@ -622,8 +1240,11 @@ public enum TextInjector {
         var current: AXUIElement? = element
         var depth = 0
 
-        while let candidate = current, depth < 8 {
+        // Web and Electron editors nest deeply; stop at window/application boundaries.
+        while let candidate = current, depth < 40 {
             if isEditable(candidate) { return candidate }
+            let role = stringAttribute(candidate, kAXRoleAttribute as String)
+            if role == "AXWindow" || role == "AXApplication" { break }
             current = parent(of: candidate)
             depth += 1
         }
@@ -1178,8 +1799,7 @@ public enum TextInjector {
         sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
     ) async -> Bool {
         if text.isEmpty { return true }
-        let source = post == nil ? CGEventSource(stateID: .hidSystemState) : nil
-        source?.localEventsSuppressionInterval = 0
+        let source = post == nil ? SyntheticKeyboardEvent.makeSource() : nil
 
         let units = Array(text.utf16)
         let chunkSize = 32
@@ -1198,6 +1818,8 @@ public enum TextInjector {
             } else if let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) {
                 // A shortcut key that is still held would turn the text into a command.
                 event.flags = []
+                SyntheticKeyboardEvent.tag(event)
+                SyntheticKeyboardEvent.notePosted(keyCode: 0)
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                 event.post(tap: .cghidEventTap)
                 postedEvent = true
@@ -1209,10 +1831,9 @@ public enum TextInjector {
     }
 
     @discardableResult
-    private static func postBackspaces(_ count: Int) -> Bool {
+    private static func postBackspaces(_ count: Int, targetPID: pid_t? = nil) -> Bool {
         guard count > 0 else { return true }
-        let source = CGEventSource(stateID: .hidSystemState)
-        source?.localEventsSuppressionInterval = 0
+        let source = SyntheticKeyboardEvent.makeSource()
         for _ in 0..<count {
             guard
                 let keyDown = CGEvent(
@@ -1226,8 +1847,21 @@ public enum TextInjector {
                     keyDown: false
                 )
             else { return false }
-            keyDown.post(tap: .cghidEventTap)
-            keyUp.post(tap: .cghidEventTap)
+            // Never inherit physically held PTT modifiers (⌘⌫ deletes the line, ⌥⌫ deletes a word).
+            keyDown.flags = []
+            keyUp.flags = []
+            SyntheticKeyboardEvent.tag(keyDown)
+            SyntheticKeyboardEvent.tag(keyUp)
+            SyntheticKeyboardEvent.notePosted(keyCode: UInt16(kVK_Delete))
+            // Targeting the focused PID directly avoids mutating global HID
+            // modifier state (which otherwise clears Fn during Push-to-Talk).
+            if let targetPID, targetPID > 0 {
+                keyDown.postToPid(targetPID)
+                keyUp.postToPid(targetPID)
+            } else {
+                keyDown.post(tap: .cghidEventTap)
+                keyUp.post(tap: .cghidEventTap)
+            }
         }
         return true
     }
@@ -1236,8 +1870,9 @@ public enum TextInjector {
     static func pasteViaClipboard(
         _ text: String,
         restoreClipboard: Bool,
+        markTransient: Bool? = nil,
         pasteboard: NSPasteboard = .general,
-        sendPaste: () -> Bool = sendPasteShortcut
+        sendPaste: () -> Bool = { sendPasteShortcut() }
     ) -> Bool {
         let snapshot = originalClipboard(of: pasteboard)
         guard writeClipboardOnly(text, to: pasteboard) else {
@@ -1245,7 +1880,7 @@ public enum TextInjector {
             return false
         }
         // Clipboard managers that follow nspasteboard.org skip what is only passing through.
-        if restoreClipboard { pasteboard.setString("", forType: transientType) }
+        if markTransient ?? restoreClipboard { pasteboard.setString("", forType: transientType) }
         let writeCount = pasteboard.changeCount
         guard sendPaste() else {
             snapshot.restore(to: pasteboard, ifCurrentStringIs: text, changeCount: writeCount)
@@ -1285,17 +1920,26 @@ public enum TextInjector {
     }
 
     @discardableResult
-    private static func sendPasteShortcut() -> Bool {
-        let source = CGEventSource(stateID: .hidSystemState)
-        source?.localEventsSuppressionInterval = 0
+    private static func sendPasteShortcut(targetPID: pid_t? = nil) -> Bool {
+        let source = SyntheticKeyboardEvent.makeSource()
 
         let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
         keyDown?.flags = .maskCommand
         let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
         keyUp?.flags = .maskCommand
         guard let keyDown, let keyUp else { return false }
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+        SyntheticKeyboardEvent.tag(keyDown)
+        SyntheticKeyboardEvent.tag(keyUp)
+        SyntheticKeyboardEvent.notePosted(keyCode: UInt16(kVK_ANSI_V))
+        // Posting directly to the target PID bypasses .cghidEventTap so macOS
+        // does not clear the physically held Fn/modifier flag in HID state.
+        if let targetPID, targetPID > 0 {
+            keyDown.postToPid(targetPID)
+            keyUp.postToPid(targetPID)
+        } else {
+            keyDown.post(tap: .cghidEventTap)
+            keyUp.post(tap: .cghidEventTap)
+        }
         return true
     }
 
@@ -1312,9 +1956,30 @@ public enum TextInjector {
 @MainActor
 final class SystemLiveTextInjector: LiveTextInserting {
     private var session: TextInjector.LiveSession?
+    private var pendingRetryPID: pid_t?
+
+    var canRetryTargetResolution: Bool { pendingRetryPID != nil }
 
     func begin() -> Bool {
-        session = TextInjector.beginLiveSession()
+        pendingRetryPID = nil
+        switch TextInjector.beginLiveSessionAttempt(allowAccessibilityWake: true) {
+        case .started(let started):
+            session = started
+            return true
+        case .retryAfterAccessibilityWake(let pid):
+            session = nil
+            pendingRetryPID = pid
+            return false
+        case .unavailable:
+            session = nil
+            return false
+        }
+    }
+
+    func retryBegin() async -> Bool {
+        guard let pid = pendingRetryPID else { return false }
+        pendingRetryPID = nil
+        session = await TextInjector.retryBeginLiveSession(for: pid)
         return session != nil
     }
 
@@ -1330,7 +1995,9 @@ final class SystemLiveTextInjector: LiveTextInserting {
         defer { if session === active { session = nil } }
         return
             (try? await TextInsertionQueue.shared.run { [self] in
-                let updateSucceeded = await TextInjector.reviseLiveSession(active, with: text)
+                let updateSucceeded = await TextInjector.reviseLiveSession(
+                    active, with: text, verifyReadback: true
+                )
                 guard session === active, !Task.isCancelled,
                     active.isValid, TextInjector.liveTargetIsStillFocused(active)
                 else {
@@ -1340,7 +2007,7 @@ final class SystemLiveTextInjector: LiveTextInserting {
                 guard
                     TextInjector.liveDeliveryConfirmation(
                         updateSucceeded: updateSucceeded,
-                        readbackVerified: active.lastUpdateWasVerified
+                        readback: active.lastUpdateReadback
                     ) == .inserted
                 else {
                     let pasteboard = NSPasteboard.general
@@ -1365,6 +2032,7 @@ final class SystemLiveTextInjector: LiveTextInserting {
     }
 
     func cancel() {
+        pendingRetryPID = nil
         guard let active = session else { return }
         session = nil
         TextInjector.cancelLiveSession(active)

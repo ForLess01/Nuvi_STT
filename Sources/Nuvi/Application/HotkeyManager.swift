@@ -24,7 +24,7 @@ public final class HotkeyManager {
             store: .shared, factory: Self.nativeRegistration,
             onToggle: { [weak controller] in controller?.toggle() },
             onCycle: { ModesStore.shared.cycle() },
-            onPress: { [weak controller] in controller?.start() },
+            onPress: { [weak controller] in controller?.start(isPushToTalk: true) },
             onRelease: { [weak controller] in controller?.stop() })
     }
 

@@ -209,6 +209,73 @@ final class SpeechStreamSessionTests: XCTestCase {
         XCTAssertEqual(settled.update(with: "Cola, esta es una"), "Hola, esta es")
     }
 
+    func testSettledWordsKeepsAlignmentWhenEarlierWordsMergeOrSplit() {
+        var merged = SettledWords()
+        XCTAssertNil(merged.update(with: "hola a ver que"))
+        XCTAssertEqual(merged.update(with: "hola a ver que pasa"), "hola a ver que")
+        XCTAssertNil(merged.update(with: "hola haber que pasa hoy"))
+        XCTAssertEqual(
+            merged.update(with: "hola haber que pasa hoy bien"),
+            "hola a ver que pasa hoy"
+        )
+
+        var split = SettledWords()
+        XCTAssertNil(split.update(with: "hola haber que"))
+        XCTAssertEqual(split.update(with: "hola haber que pasa"), "hola haber que")
+        XCTAssertNil(split.update(with: "hola a ver que pasa hoy"))
+        XCTAssertEqual(
+            split.update(with: "hola a ver que pasa hoy bien"),
+            "hola haber que pasa hoy"
+        )
+    }
+
+    func testSettledWordsDefersTrailingEdgePeriodUntilNextWordConfirmsIt() {
+        var settled = SettledWords()
+        XCTAssertNil(settled.update(with: "Vamos a ver."))
+        // Trailing period on the very last word is deferred while still at the live edge.
+        XCTAssertEqual(settled.update(with: "Vamos a ver."), "Vamos a ver")
+        // Continuing the same sentence appends smoothly with no spurious period.
+        XCTAssertNil(settled.update(with: "Vamos a ver qué tal"))
+        XCTAssertEqual(settled.update(with: "Vamos a ver qué tal anda"), "Vamos a ver qué tal")
+
+        // When a following word already follows the period, the period is preserved.
+        var confirmed = SettledWords()
+        XCTAssertNil(confirmed.update(with: "Hola. Bueno"))
+        XCTAssertEqual(confirmed.update(with: "Hola. Bueno gracias"), "Hola. Bueno")
+    }
+
+    func testLongLiveSessionKeepsEmittingPartialsAcrossManyClosedSegments() async throws {
+        let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        let output = SpeechStreamSessions.incremental(
+            audio: audio, reportingPartials: true,
+            minimumSamples: 2, cadence: 1, segmentSamples: 10
+        ) { samples, _ in
+            samples.enumerated().map { HeardWord(text: "w\(Int($1))", start: $0, end: $0) }
+        }
+        let feeder = Task {
+            for value in 1...120 {
+                input.yield(makeBuffer(Float(value)))
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            input.finish()
+        }
+        var partials: [String] = []
+        var final = ""
+        for try await event in output {
+            switch event {
+            case .partial(let text): partials.append(text)
+            case .final(let text): final = text
+            }
+        }
+        try await feeder.value
+        XCTAssertTrue(
+            partials.contains { $0.contains("w100") },
+            "Live must continue emitting partials well past many closed segments; last partial: \(partials.last ?? "")"
+        )
+        let heard = final.split(separator: " ").compactMap { Int($0.dropFirst()) }
+        XCTAssertEqual(Set(heard), Set(1...120))
+    }
+
     func testSegmentsAreSplitAtAPause() {
         var samples = [Float](repeating: 0.5, count: 100)
         for index in 70..<80 { samples[index] = 0 }

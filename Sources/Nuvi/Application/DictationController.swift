@@ -18,12 +18,22 @@ public protocol TextInserting: Sendable {
 public protocol LiveTextInserting: AnyObject {
     /// Captures the currently focused, non-secure editable target.
     func begin() -> Bool
+    /// True when accessibility was just enabled on the frontmost app and an
+    /// asynchronous retry may now discover the focused field.
+    var canRetryTargetResolution: Bool { get }
+    /// Polls briefly after enabling manual accessibility on Electron/Chromium.
+    func retryBegin() async -> Bool
     /// Reconciles the previous provisional text with the latest hypothesis.
     func update(_ text: String) async -> Bool
     /// Replaces the provisional hypothesis with the settled output.
     func finish(_ text: String, restoreClipboard: Bool) async -> InjectionResult
     /// Removes provisional text when the session is cancelled or fails.
     func cancel()
+}
+
+public extension LiveTextInserting {
+    var canRetryTargetResolution: Bool { false }
+    func retryBegin() async -> Bool { false }
 }
 
 public struct SystemTextInjector: TextInserting {
@@ -148,6 +158,16 @@ struct LiveTranscriptAssembler: Equatable {
     private static func isRevision(_ previous: String, _ incoming: String) -> Bool {
         if previous.hasPrefix(incoming) || incoming.hasPrefix(previous) { return true }
 
+        // Punctuation polish near the start of a segment ("uno dos" -> "Uno, dos.")
+        // keeps the same leading words even though character index 3 differs.
+        let prevWords = previous.split(whereSeparator: \.isWhitespace).map { normalizedWord(String($0)) }
+        let nextWords = incoming.split(whereSeparator: \.isWhitespace).map { normalizedWord(String($0)) }
+        if prevWords.count >= 2, nextWords.count >= 2,
+            prevWords.prefix(2) == nextWords.prefix(2)
+        {
+            return true
+        }
+
         let lhs = Array(previous.lowercased())
         let rhs = Array(incoming.lowercased())
         let limit = min(lhs.count, rhs.count)
@@ -206,6 +226,20 @@ struct LiveTranscriptAssembler: Equatable {
         }
         if overlap > 0 {
             return (leftWords + rightWords.dropFirst(overlap)).joined(separator: " ")
+        }
+
+        // A rolling window often clips or revises the very last word at the
+        // boundary; allow a >=2-word overlap immediately before that clipped tail.
+        if leftWords.count >= 3, rightWords.count >= 2 {
+            let trimmedLeft = Array(leftWords.dropLast())
+            let trimmedLimit = min(trimmedLeft.count, rightWords.count)
+            for size in stride(from: trimmedLimit, through: 2, by: -1) {
+                let lhs = trimmedLeft.suffix(size).map(normalizedWord)
+                let rhs = rightWords.prefix(size).map(normalizedWord)
+                if lhs == rhs {
+                    return (trimmedLeft + rightWords.dropFirst(size)).joined(separator: " ")
+                }
+            }
         }
 
         return append(right, to: left)
@@ -300,6 +334,7 @@ public final class DictationController: ObservableObject {
     private var completionCancellation: AnyCancellable?
     private var completionToken: UUID?
     private var liveInsertionStarted = false
+    private var isPushToTalkSession = false
     private var hasSpokenInCurrentSession = false
     private var hasHeardSound = false
     private var lastSoundAt: Date?
@@ -491,7 +526,7 @@ public final class DictationController: ObservableObject {
         }
     }
 
-    public func start() {
+    public func start(isPushToTalk: Bool = false) {
         // Session ownership, not presentation state, prevents duplicate starts.
         guard session == nil else { return }
         cancelCompletionFeedback()
@@ -505,6 +540,7 @@ public final class DictationController: ObservableObject {
         stopRequested = false
         transcript = ""
         isLiveSession = false
+        isPushToTalkSession = isPushToTalk
         // Capture this synchronously before any permission, model preparation,
         // or other suspension point. A setting change during startup belongs to
         // the next dictation, never to this one.
@@ -516,8 +552,17 @@ public final class DictationController: ObservableObject {
         playingApp = captureConfiguration.input.appID
 
         let isLive = deliveryMode() == .live
+        var needsLiveTargetRetry = false
         if isLive {
-            guard liveTextInjector.begin() else {
+            if liveTextInjector.begin() {
+                liveInsertionStarted = true
+                isLiveSession = true
+                NuviLog.write("Nuvi/live: editable target captured, engine=\(engine.identifier)")
+            } else if liveTextInjector.canRetryTargetResolution {
+                needsLiveTargetRetry = true
+                isLiveSession = true
+                NuviLog.write("Nuvi/live: waiting for accessibility tree on frontmost app")
+            } else {
                 let error = NuviError.liveTargetUnavailable(
                     tr(
                         "Click a text field before starting Live",
@@ -526,15 +571,13 @@ public final class DictationController: ObservableObject {
                 )
                 NuviLog.write("Nuvi/notice \(error.logText)")
                 // The last notice stays as the state after the pill hides; repeating it would show nothing.
+                isPushToTalkSession = false
                 state = .idle
                 state = .notice(error.display)
                 level = 0
                 spectrum = .zero
                 return
             }
-            liveInsertionStarted = true
-            isLiveSession = true
-            NuviLog.write("Nuvi/live: editable target captured, engine=\(engine.identifier)")
         }
 
         let id = UUID()
@@ -543,6 +586,7 @@ public final class DictationController: ObservableObject {
             await runSession(
                 id: id,
                 isLive: isLive,
+                needsLiveTargetRetry: needsLiveTargetRetry,
                 captureConfiguration: captureConfiguration
             )
         }
@@ -635,7 +679,8 @@ public final class DictationController: ObservableObject {
     }
 
     private func processSilenceDetection(level: Float, ownedBy id: UUID) {
-        guard ownsSession(id), state == .listening, silenceDetectionEnabled() else { return }
+        // Holding Push-to-Talk owns the session lifetime; silence must never cut it short.
+        guard ownsSession(id), state == .listening, !isPushToTalkSession, silenceDetectionEnabled() else { return }
 
         let speechThreshold: Float = 0.10
         // A soft voice is not silence. Breathing and keys near the microphone are.
@@ -687,11 +732,33 @@ public final class DictationController: ObservableObject {
     private func runSession(
         id: UUID,
         isLive: Bool,
+        needsLiveTargetRetry: Bool,
         captureConfiguration: AudioCaptureConfiguration
     ) async {
         defer { audioControl.stop(id: id) }
         do {
             guard ownsSession(id) else { return }
+            if needsLiveTargetRetry {
+                let acquired = await liveTextInjector.retryBegin()
+                guard ownsSession(id), !Task.isCancelled else {
+                    reset(ownedBy: id)
+                    return
+                }
+                guard acquired else {
+                    notice(
+                        NuviError.liveTargetUnavailable(
+                            tr(
+                                "Click a text field before starting Live",
+                                "Haz clic en un campo de texto antes de iniciar Live"
+                            )
+                        ),
+                        ownedBy: id
+                    )
+                    return
+                }
+                liveInsertionStarted = true
+                NuviLog.write("Nuvi/live: editable target captured after accessibility wake, engine=\(engine.identifier)")
+            }
             let permissionTiming = AudioPhaseTiming("permission", owner: id.uuidString)
             let permissionGranted = await audio.requestPermission(for: captureConfiguration.input)
             permissionTiming.finish()
@@ -929,6 +996,7 @@ public final class DictationController: ObservableObject {
         sessionID = nil
         stopRequested = false
         isLiveSession = false
+        isPushToTalkSession = false
         applyPendingEngineIfNeeded()
     }
 
@@ -944,6 +1012,7 @@ public final class DictationController: ObservableObject {
         stopRequested = false
         liveInsertionStarted = false
         isLiveSession = false
+        isPushToTalkSession = false
         applyPendingEngineIfNeeded()
 
         let token = UUID()
@@ -983,6 +1052,7 @@ public final class DictationController: ObservableObject {
         sessionID = nil
         stopRequested = false
         isLiveSession = false
+        isPushToTalkSession = false
         applyPendingEngineIfNeeded()
     }
 
@@ -1001,6 +1071,7 @@ public final class DictationController: ObservableObject {
         sessionID = nil
         stopRequested = false
         isLiveSession = false
+        isPushToTalkSession = false
         applyPendingEngineIfNeeded()
     }
 

@@ -149,12 +149,16 @@ public final class ParakeetEngine: TranscriptionEngine, @unchecked Sendable {
             }
             let snapshot = modelSnapshot
             let alphabet = alphabet
-            return SpeechStreamSessions.incremental(audio: audio, reportingPartials: reportingPartials) { samples in
+            return SpeechStreamSessions.incremental(audio: audio, reportingPartials: reportingPartials) {
+                samples, isFinal in
                 defer { withExtendedLifetime(snapshot) {} }
                 // Each pass is independent, so it starts from a fresh decoder state.
                 var decoderState = try TdtDecoderState()
-                // The model often misses or changes the last word when the audio ends with it.
-                let silence = min(16_000, max(0, ASRConstants.maxModelSamples - samples.count))
+                // A full 1 s silence pad helps final-word punctuation, whereas a
+                // short 0.25 s pad on mid-stream partials avoids hallucinating
+                // sentence-ending periods during brief breaths.
+                let padTarget = isFinal ? 16_000 : 4_000
+                let silence = min(padTarget, max(0, ASRConstants.maxModelSamples - samples.count))
                 let result = try await manager.transcribe(
                     samples + [Float](repeating: 0, count: silence), decoderState: &decoderState, language: alphabet
                 )

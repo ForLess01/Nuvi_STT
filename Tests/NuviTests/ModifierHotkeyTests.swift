@@ -241,4 +241,160 @@ final class ModifierHotkeyTests: XCTestCase {
         let cmdHotkey = ModifierHotkey(mask: .command, onPress: {})
         XCTAssertEqual(cmdHotkey.configuredActivationDelay, 0.24, accuracy: 0.0001)
     }
+
+    func testSyntheticKeyDownFromNuviDoesNotCancelOrReleasePushToTalk() async throws {
+        SyntheticKeyboardEvent.resetPostedTrackingForTesting()
+        var pressed = false
+        var released = false
+        let currentFlags: NSEvent.ModifierFlags = [.function]
+
+        let hotkey = ModifierHotkey(
+            mask: .function,
+            activationDelay: 0.03,
+            watchdogInterval: 0.05,
+            currentModifierFlags: { currentFlags },
+            onPress: { pressed = true },
+            onRelease: { released = true }
+        )
+        hotkey.register()
+        defer { hotkey.unregister() }
+
+        let syntheticCG = try XCTUnwrap(
+            CGEvent(
+                keyboardEventSource: SyntheticKeyboardEvent.makeSource(),
+                virtualKey: 9, // V
+                keyDown: true
+            ))
+        syntheticCG.flags = .maskCommand
+        SyntheticKeyboardEvent.tag(syntheticCG)
+        let syntheticEvent = try XCTUnwrap(NSEvent(cgEvent: syntheticCG))
+
+        hotkey.handleFlagsChanged(.function)
+        // A synthetic keyDown while pending must not cancel PTT activation.
+        hotkey.handleKeyDown(syntheticEvent)
+        await waitUntil(timeout: 1.0) { pressed }
+        XCTAssertTrue(pressed)
+        XCTAssertFalse(released)
+        XCTAssertTrue(hotkey.isActive)
+
+        // A synthetic keyDown while active (e.g. Live Cmd+V or backspace) must not stop PTT.
+        hotkey.handleKeyDown(syntheticEvent)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(released)
+        XCTAssertTrue(hotkey.isActive)
+
+        // A real user keyDown (untagged) still releases active PTT.
+        let realCG = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true))
+        let realEvent = try XCTUnwrap(NSEvent(cgEvent: realCG))
+        hotkey.handleKeyDown(realEvent)
+        await waitUntil(timeout: 1.0) { released }
+        XCTAssertTrue(released)
+        XCTAssertFalse(hotkey.isActive)
+    }
+
+    func testFallbackPostedKeyWindowIgnoresMatchingSyntheticKeyDownOnce() async throws {
+        SyntheticKeyboardEvent.resetPostedTrackingForTesting()
+        var pressed = false
+        var released = false
+
+        let hotkey = ModifierHotkey(
+            mask: .function,
+            activationDelay: 0.02,
+            watchdogInterval: 0.05,
+            currentModifierFlags: { [.function] },
+            onPress: { pressed = true },
+            onRelease: { released = true }
+        )
+        hotkey.register()
+        defer { hotkey.unregister() }
+
+        hotkey.handleFlagsChanged(.function)
+        await waitUntil(timeout: 1.0) { pressed }
+
+        SyntheticKeyboardEvent.notePosted(keyCode: 51) // Delete
+        let untaggedDelete = try XCTUnwrap(
+            NSEvent(cgEvent: try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 51, keyDown: true)))
+        )
+        hotkey.handleKeyDown(untaggedDelete)
+        XCTAssertFalse(released, "Matching recently posted synthetic keyCode must be ignored")
+        XCTAssertTrue(hotkey.isActive)
+
+        // A second untagged keyDown is no longer matched and releases PTT.
+        hotkey.handleKeyDown(untaggedDelete)
+        XCTAssertTrue(released)
+        XCTAssertFalse(hotkey.isActive)
+    }
+
+    func testWatchdogIgnoresTransientModifierFlickerDuringSyntheticPosting() async {
+        SyntheticKeyboardEvent.resetPostedTrackingForTesting()
+        var pressed = false
+        var released = false
+        var currentFlags: NSEvent.ModifierFlags = [.function]
+
+        let hotkey = ModifierHotkey(
+            mask: .function,
+            activationDelay: 0.02,
+            watchdogInterval: 0.02,
+            currentModifierFlags: { currentFlags },
+            onPress: { pressed = true },
+            onRelease: { released = true }
+        )
+        hotkey.register()
+        defer {
+            hotkey.unregister()
+            SyntheticKeyboardEvent.resetPostedTrackingForTesting()
+        }
+
+        hotkey.handleFlagsChanged(.function)
+        await waitUntil(timeout: 1.0) { pressed }
+
+        // Simulate a brief combined-session flag flicker during synthetic Cmd+V.
+        SyntheticKeyboardEvent.notePosted(keyCode: 9)
+        currentFlags = [.command]
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(released, "Watchdog must ignore modifier flicker while synthetic events are posting")
+
+        // Restore physical Fn before the synthetic window expires: PTT stays active.
+        currentFlags = [.function]
+        try? await Task.sleep(nanoseconds: 180_000_000)
+        XCTAssertFalse(released)
+        XCTAssertTrue(hotkey.isActive)
+    }
+
+    func testFlagsChangedDuringSyntheticPostingIgnoresTransientMismatchWhilePhysicalKeyHeld() async {
+        SyntheticKeyboardEvent.resetPostedTrackingForTesting()
+        var pressed = false
+        var released = false
+        var physicalFlags: NSEvent.ModifierFlags = [.function]
+
+        let hotkey = ModifierHotkey(
+            mask: .function,
+            activationDelay: 0.02,
+            watchdogInterval: 0.05,
+            currentModifierFlags: { physicalFlags },
+            onPress: { pressed = true },
+            onRelease: { released = true }
+        )
+        hotkey.register()
+        defer {
+            hotkey.unregister()
+            SyntheticKeyboardEvent.resetPostedTrackingForTesting()
+        }
+
+        hotkey.handleFlagsChanged(.function)
+        await waitUntil(timeout: 1.0) { pressed }
+
+        // WindowServer emits a bogus flagsChanged(.command) during synthetic Cmd+V,
+        // while the physical Fn key is still held.
+        SyntheticKeyboardEvent.notePosted(keyCode: 9)
+        hotkey.handleFlagsChanged(.command)
+        XCTAssertFalse(released, "Synthetic flagsChanged must not release PTT while physical Fn is held")
+        XCTAssertTrue(hotkey.isActive)
+
+        // When the user physically releases Fn even during the synthetic window, PTT stops immediately.
+        physicalFlags = []
+        hotkey.handleFlagsChanged([])
+        XCTAssertTrue(released, "Physical Fn release must still stop PTT immediately")
+        XCTAssertFalse(hotkey.isActive)
+    }
 }

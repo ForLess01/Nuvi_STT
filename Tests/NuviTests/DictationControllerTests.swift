@@ -1092,6 +1092,122 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertFalse(controller.isLiveSession)
     }
 
+    func testLiveModeRetriesAccessibilityWakeBeforeStartingCapture() async {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine()
+        engine.events = [.partial("Hola"), .final("Hola mundo")]
+        let liveInjector = FakeLiveTextInjector(
+            beginResult: false,
+            canRetryTargetResolution: true,
+            retryBeginResult: true
+        )
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            liveTextInjector: liveInjector,
+            deliveryMode: { .live }
+        )
+
+        controller.start(isPushToTalk: true)
+        await yieldUntil { controller.state == .inserted }
+
+        XCTAssertEqual(liveInjector.beginCount, 1)
+        XCTAssertEqual(liveInjector.retryBeginCount, 1)
+        XCTAssertEqual(audio.startCount, 1)
+        XCTAssertEqual(liveInjector.finishedTexts, ["Hola mundo"])
+    }
+
+    func testLiveModeAbortsWithoutCaptureWhenAccessibilityRetryFails() async {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine()
+        let liveInjector = FakeLiveTextInjector(
+            beginResult: false,
+            canRetryTargetResolution: true,
+            retryBeginResult: false
+        )
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            liveTextInjector: liveInjector,
+            deliveryMode: { .live }
+        )
+
+        controller.start(isPushToTalk: true)
+        await waitUntil {
+            if case .notice(let message) = controller.state {
+                return message.contains("NUVI-O03")
+            }
+            return false
+        }
+
+        XCTAssertEqual(liveInjector.retryBeginCount, 1)
+        XCTAssertEqual(audio.permissionRequestCount, 0)
+        XCTAssertEqual(audio.startCount, 0)
+        XCTAssertFalse(controller.isLiveSession)
+    }
+
+    func testPushToTalkDoesNotAutoStopOnSilenceEvenWhenSilenceDetectionIsEnabled() async {
+        let audio = FakeAudioCapture()
+        let engine = FakeEngine()
+        engine.events = []
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            silenceDetectionEnabled: { true },
+            silenceDurationThreshold: { 0.05 }
+        )
+        defer { controller.cancel() }
+
+        controller.start(isPushToTalk: true)
+        await yieldUntil { controller.state == .listening }
+
+        audio.onLevel?(0.25)
+        await Task.yield()
+        audio.onLevel?(0.01)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+
+        XCTAssertEqual(audio.stopCount, 0, "Silence auto-stop must never cut an active Push-to-Talk hold")
+        XCTAssertEqual(controller.state, .listening)
+    }
+
+    func testLiveAssemblerMergesRollingWindowOverlapAcrossClippedTailWord() {
+        var assembler = LiveTranscriptAssembler(scope: .session)
+
+        XCTAssertEqual(
+            assembler.consume(.partial("one two three four fiv")),
+            "one two three four fiv"
+        )
+        XCTAssertEqual(
+            assembler.consume(.partial("three four five six")),
+            "one two three four five six"
+        )
+    }
+
+    func testLiveAssemblerTreatsEarlyPunctuationPolishAsRevisionNotDuplicate() {
+        var assembler = LiveTranscriptAssembler(scope: .session)
+
+        XCTAssertEqual(
+            assembler.consume(.partial("uno dos tres cuatro")),
+            "uno dos tres cuatro"
+        )
+        XCTAssertEqual(
+            assembler.consume(.partial("Uno, dos, tres. cuatro")),
+            "Uno, dos, tres. cuatro"
+        )
+    }
+
     func testStartingNewDictationCancelsOldCompletionFeedback() async {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
@@ -1892,17 +2008,32 @@ private final class FakeLiveTextInjector: LiveTextInserting {
     private(set) var finishedTexts: [String] = []
     private(set) var cancelCount = 0
     private(set) var beginCount = 0
+    private(set) var retryBeginCount = 0
     private let beginResult: Bool
+    let canRetryTargetResolution: Bool
+    private let retryBeginResult: Bool
     private let updateResult: Bool
 
-    init(beginResult: Bool = true, updateResult: Bool = true) {
+    init(
+        beginResult: Bool = true,
+        canRetryTargetResolution: Bool = false,
+        retryBeginResult: Bool = false,
+        updateResult: Bool = true
+    ) {
         self.beginResult = beginResult
+        self.canRetryTargetResolution = canRetryTargetResolution
+        self.retryBeginResult = retryBeginResult
         self.updateResult = updateResult
     }
 
     func begin() -> Bool {
         beginCount += 1
         return beginResult
+    }
+
+    func retryBegin() async -> Bool {
+        retryBeginCount += 1
+        return retryBeginResult
     }
 
     func update(_ text: String) -> Bool {

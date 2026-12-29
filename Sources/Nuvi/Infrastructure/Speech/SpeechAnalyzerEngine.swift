@@ -121,10 +121,17 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
     public func transcribe(
         _ audio: AsyncStream<AVAudioPCMBuffer>
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
+        transcribe(audio, reportingPartials: false)
+    }
+
+    public func transcribe(
+        _ audio: AsyncStream<AVAudioPCMBuffer>,
+        reportingPartials: Bool
+    ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
         AsyncThrowingStream { continuation in
             let work = Task {
                 do {
-                    let transcriber = self.makeTranscriber(volatile: true)
+                    let transcriber = self.makeTranscriber(volatile: reportingPartials)
                     let analyzer = SpeechAnalyzer(modules: [transcriber])
                     let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
                     if let analyzerFormat {
