@@ -12,11 +12,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Agent & AI tool configurations
-.atl/
-.gemini/
+# Logs
 *.log
-graphify-out/
 
 # Environment files
 .env

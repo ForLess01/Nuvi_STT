@@ -10,7 +10,7 @@ The package uses SwiftPM; see [Package.swift](../Package.swift) and the pinned
 resolution in [Package.resolved](../Package.resolved).
 
 ```bash
-git clone git@github.com:ForLess01/Nuvi_STT.git
+git clone https://github.com/ForLess01/Nuvi_STT.git
 cd Nuvi_STT
 ./scripts/build-app.sh release
 open build/Nuvi.app
@@ -198,19 +198,6 @@ machine. A skipped probe is not a passing hardware check.
 | File-based engine probe | Engine preparation/transcription on that Mac; not live microphone, hotkey, UI or insertion behavior. |
 | Manual app test | Observed behavior in the tested devices/apps/scenarios; not a complete compatibility matrix. |
 
-The L10 audio correction recorded **95 focused tests passing** and user-reported
-acceptance of that installed build. Its full-suite run stopped at an
-`AnalyzerInput` fixture with signal 5; the current correction separates the
-buffer-order policy from the framework bridge without skipping those assertions.
-
-On 2026-11-05, the integrated correction candidate completed **341 tests:
-338 passed, 3 opt-in probes skipped**, with no failures. The exact same suite
-first encountered pasteboard failures inside the tool sandbox and passed after
-an approved unsandboxed rerun. This is unit-test evidence, not model, audio or
-installed-app acceptance. See the
-[current correction log](../odd/tasks/correctness-optimization.md) and the
-[historical PTT log](../odd/tasks/ptt-audio-liveness.md#l10--release-vpio-completely-after-every-ptt-2026-11-04).
-
 ### Read the log
 
 The pill shows a code, such as `NUVI-O01`. The log says what happened around it, with the app and the
@@ -276,9 +263,7 @@ per-engine PASS: inspect each engine's output and timeout/error result.
 | `Resources/` | Bundle metadata, signing entitlements, icon and icon-generation source |
 | `scripts/` | Build/install helpers and brand/icon generation |
 | `docs/` | Developer and release guides, versioned notes and documentation media |
-| `odd/tasks/` | Historical task decisions and verification evidence |
-| `.build/`, `build/`, `graphify-out/` | Ignored local output; not shipped repository content |
+| `.build/`, `build/` | Ignored local output; not shipped repository content |
 
-Do not treat ignored directories as disposable by name alone. `build/` may also
-contain signed candidates, installation receipts, Git preservation bundles and
-rollback evidence. Confirm ownership and recovery needs before deleting them.
+`build/` may also hold signed builds and copies kept for a rollback. Look inside
+before you delete it.

@@ -10,7 +10,7 @@ Publishing the repository does not publish a release or update Homebrew.
 - Confirm the version, build number, source revision, release destination and
   Homebrew scope. Keep a local test build separate from a public release.
 - Record test outcomes honestly, including failures, skips and hardware checks
-  not executed. User acceptance of one installed build is not full-suite proof.
+  not executed. Trying one installed build is not full-suite proof.
 - Validate first and repeated PTT, ducking/restoration, cancellation and text
   insertion on the intended Mac before making runtime-fix claims.
 - Preserve a verified rollback when replacing an installed app for testing.
