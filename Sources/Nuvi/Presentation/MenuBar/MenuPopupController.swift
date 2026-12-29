@@ -109,16 +109,26 @@ final class MenuPopupController {
     private func startObserving() {
         stopObserving()
         let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mouse, handler: { [weak self] _ in
-            MainActor.assumeIsolated {
-                // A click on the status item closes the popup through its action.
-                guard let self, !self.anchor.contains(NSEvent.mouseLocation) else { return }
-                self.close()
-            }
-        }) { eventMonitors.append(monitor) }
-        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mouse.union(.keyDown), handler: { [weak self] event in
-            MainActor.assumeIsolated { self?.handleLocal(event) == true } ? nil : event
-        }) { eventMonitors.append(monitor) }
+        if let monitor = NSEvent.addGlobalMonitorForEvents(
+            matching: mouse,
+            handler: { [weak self] _ in
+                MainActor.assumeIsolated {
+                    // A click on the status item closes the popup through its action.
+                    guard let self, !self.anchor.contains(NSEvent.mouseLocation) else { return }
+                    self.close()
+                }
+            })
+        {
+            eventMonitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(
+            matching: mouse.union(.keyDown),
+            handler: { [weak self] event in
+                MainActor.assumeIsolated { self?.handleLocal(event) == true } ? nil : event
+            })
+        {
+            eventMonitors.append(monitor)
+        }
 
         observe(.default, NSWindow.didResignKeyNotification, object: panel)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.activeSpaceDidChangeNotification)

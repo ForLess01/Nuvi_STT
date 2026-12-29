@@ -170,15 +170,22 @@ private struct HomePanel: View {
                         .cornerRadius(6)
                         .foregroundStyle(.secondary)
                 }
-                Text(tr("On-device dictation, anywhere on your Mac.",
-                        "Dictado en el dispositivo, en cualquier parte de tu Mac."))
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.primary)
-                Text(tr("Hold your shortcut to talk, release to drop the text into whatever app is focused. Everything is transcribed locally — Apple SpeechAnalyzer, Whisper, or Parakeet — so your voice never leaves the device. The ferrofluid pill reacts to your voice while you speak.",
-                        "Mantén tu atajo para hablar y suéltalo para insertar el texto en la app enfocada. Todo se transcribe localmente — Apple SpeechAnalyzer, Whisper o Parakeet — para que tu voz nunca salga del dispositivo. La píldora de ferrofluido reacciona a tu voz mientras hablas."))
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    tr(
+                        "On-device dictation, anywhere on your Mac.",
+                        "Dictado en el dispositivo, en cualquier parte de tu Mac.")
+                )
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.primary)
+                Text(
+                    tr(
+                        "Hold your shortcut to talk, release to drop the text into whatever app is focused. Everything is transcribed locally — Apple SpeechAnalyzer, Whisper, or Parakeet — so your voice never leaves the device. The ferrofluid pill reacts to your voice while you speak.",
+                        "Mantén tu atajo para hablar y suéltalo para insertar el texto en la app enfocada. Todo se transcribe localmente — Apple SpeechAnalyzer, Whisper o Parakeet — para que tu voz nunca salga del dispositivo. La píldora de ferrofluido reacciona a tu voz mientras hablas."
+                    )
+                )
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.bottom, 4)
 
@@ -266,8 +273,10 @@ private struct ConfigurationPanel: View {
 
             SectionHeader(text: tr("Interface", "Interfaz"))
             Card {
-                SettingRow(title: tr("App language", "Idioma de la app"),
-                           subtitle: tr("Language of the menus, messages and Settings", "Idioma de los menús, los mensajes y Configuración")) {
+                SettingRow(
+                    title: tr("App language", "Idioma de la app"),
+                    subtitle: tr("Language of the menus, messages and Settings", "Idioma de los menús, los mensajes y Configuración")
+                ) {
                     Picker("", selection: $loc.language) {
                         ForEach(AppLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
@@ -285,8 +294,10 @@ private struct ConfigurationPanel: View {
                     .onChange(of: locale) { _, new in SettingsStore.shared.localeIdentifier = new }
                 }
                 RowDivider()
-                SettingRow(title: tr("Engine", "Motor"),
-                           subtitle: tr("Engine change applies to the next dictation", "El cambio de motor se aplica al próximo dictado")) {
+                SettingRow(
+                    title: tr("Engine", "Motor"),
+                    subtitle: tr("Engine change applies to the next dictation", "El cambio de motor se aplica al próximo dictado")
+                ) {
                     Picker("", selection: $engine) {
                         ForEach(EnginePreference.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
@@ -356,8 +367,10 @@ private struct ConfigurationPanel: View {
                     }
                 }
                 RowDivider()
-                SettingRow(title: StatusMenuCopy(language: loc.language).listeningTimer,
-                           subtitle: StatusMenuCopy(language: loc.language).listeningTimerDetail) {
+                SettingRow(
+                    title: StatusMenuCopy(language: loc.language).listeningTimer,
+                    subtitle: StatusMenuCopy(language: loc.language).listeningTimerDetail
+                ) {
                     Picker("", selection: $listeningTimer) {
                         ForEach(ListeningTimer.allCases, id: \.self) {
                             Text(StatusMenuCopy(language: loc.language).timerLabel($0)).tag($0)
@@ -389,8 +402,12 @@ private struct ConfigurationPanel: View {
                         .onChange(of: restoreClipboard) { _, new in SettingsStore.shared.restoreClipboard = new }
                 }
                 RowDivider()
-                SettingRow(title: tr("Save dictation history", "Guardar historial de dictado"),
-                           subtitle: tr("Off keeps transcribed text off disk and clears existing history", "Apagado mantiene el texto fuera del disco y borra el historial existente")) {
+                SettingRow(
+                    title: tr("Save dictation history", "Guardar historial de dictado"),
+                    subtitle: tr(
+                        "Off keeps transcribed text off disk and clears existing history",
+                        "Apagado mantiene el texto fuera del disco y borra el historial existente")
+                ) {
                     Toggle("", isOn: $saveHistory).labelsHidden()
                         .onChange(of: saveHistory) { _, new in
                             SettingsStore.shared.saveHistory = new
@@ -398,8 +415,10 @@ private struct ConfigurationPanel: View {
                         }
                 }
                 RowDivider()
-                SettingRow(title: tr("Launch at login", "Abrir al iniciar sesión"),
-                           subtitle: launchAtLoginSubtitle) {
+                SettingRow(
+                    title: tr("Launch at login", "Abrir al iniciar sesión"),
+                    subtitle: launchAtLoginSubtitle
+                ) {
                     Toggle("", isOn: $launchAtLogin).labelsHidden()
                         .onChange(of: launchAtLogin) { _, new in setLaunchAtLogin(new) }
                 }
@@ -407,24 +426,35 @@ private struct ConfigurationPanel: View {
 
             SectionHeader(text: tr("Permissions", "Permisos"))
             Card {
-                SettingRow(title: tr("Accessibility", "Accesibilidad"),
-                           subtitle: tr("Required to paste into apps and for modifier-only Push to Talk", "Necesario para pegar en apps y para Mantener para hablar solo con modificadores")) {
+                SettingRow(
+                    title: tr("Accessibility", "Accesibilidad"),
+                    subtitle: tr(
+                        "Required to paste into apps and for modifier-only Push to Talk",
+                        "Necesario para pegar en apps y para Mantener para hablar solo con modificadores")
+                ) {
                     AccessibilityStatus()
                 }
             }
 
             SectionHeader(text: tr("Keyboard Shortcuts", "Atajos de teclado"))
             Card {
-                SettingRow(title: tr("Toggle Recording", "Activar/desactivar grabación"), subtitle: tr("Starts and stops recordings", "Inicia y detiene la grabación")) {
+                SettingRow(
+                    title: tr("Toggle Recording", "Activar/desactivar grabación"), subtitle: tr("Starts and stops recordings", "Inicia y detiene la grabación")
+                ) {
                     ShortcutRecorder(combo: shortcuts.toggle) { combo in
                         if let combo { shortcuts.toggle = combo }
                     }
                 }
                 RowDivider()
-                SettingRow(title: tr("Push to Talk", "Mantener para hablar"), subtitle: tr("Hold to record, release when done", "Mantén para grabar, suelta al terminar")) {
-                    ShortcutRecorder(combo: shortcuts.pushToTalk,
-                                     placeholder: tr("Off", "Apagado"),
-                                     allowsClear: true) { combo in
+                SettingRow(
+                    title: tr("Push to Talk", "Mantener para hablar"),
+                    subtitle: tr("Hold to record, release when done", "Mantén para grabar, suelta al terminar")
+                ) {
+                    ShortcutRecorder(
+                        combo: shortcuts.pushToTalk,
+                        placeholder: tr("Off", "Apagado"),
+                        allowsClear: true
+                    ) { combo in
                         shortcuts.pushToTalk = combo
                     }
                 }
@@ -475,20 +505,30 @@ private struct ConfigurationPanel: View {
     private func shortcutIssueText(_ issue: ShortcutsStore.Issue) -> String {
         switch issue {
         case .conflict:
-            return tr("This shortcut is already assigned to another action. Your previous shortcut was kept.", "Este atajo ya está asignado a otra acción. Se conservó el atajo anterior.")
+            return tr(
+                "This shortcut is already assigned to another action. Your previous shortcut was kept.",
+                "Este atajo ya está asignado a otra acción. Se conservó el atajo anterior.")
         case .unsupported:
-            return tr("This shortcut would take a key you type with. Add ⌘, ⌥ or ⌃ (fn only works alone), or use a function key. Your previous shortcut was kept.", "Este atajo ocuparía una tecla con la que escribes. Agrega ⌘, ⌥ o ⌃ (fn solo funciona sola) o usa una tecla de función. Se conservó el atajo anterior.")
+            return tr(
+                "This shortcut would take a key you type with. Add ⌘, ⌥ or ⌃ (fn only works alone), or use a function key. Your previous shortcut was kept.",
+                "Este atajo ocuparía una tecla con la que escribes. Agrega ⌘, ⌥ o ⌃ (fn solo funciona sola) o usa una tecla de función. Se conservó el atajo anterior."
+            )
         case .savedShortcutIgnored:
-            return tr("A shortcut you had saved is off because it took a key you type with. Choose another one.", "Un atajo que tenías guardado está desactivado porque ocupaba una tecla con la que escribes. Elige otro.")
+            return tr(
+                "A shortcut you had saved is off because it took a key you type with. Choose another one.",
+                "Un atajo que tenías guardado está desactivado porque ocupaba una tecla con la que escribes. Elige otro.")
         case .registrationFailed:
-            return tr("A shortcut could not be activated. Check Accessibility permission or choose a different shortcut.", "No se pudo activar un atajo. Revisa el permiso de Accesibilidad o elige otro atajo.")
+            return tr(
+                "A shortcut could not be activated. Check Accessibility permission or choose a different shortcut.",
+                "No se pudo activar un atajo. Revisa el permiso de Accesibilidad o elige otro atajo.")
         }
     }
 
     private var languageSubtitle: String? {
         engine == .parakeet
-            ? tr("Parakeet detects the language by itself. Parakeet v2 only understands English.",
-                 "Parakeet detecta el idioma por sí solo. Parakeet v2 solo entiende inglés.")
+            ? tr(
+                "Parakeet detects the language by itself. Parakeet v2 only understands English.",
+                "Parakeet detecta el idioma por sí solo. Parakeet v2 solo entiende inglés.")
             : nil
     }
 
@@ -513,10 +553,12 @@ private struct ConfigurationPanel: View {
 
     private var inputSubtitle: String {
         audioInput.isPlayback
-            ? tr("macOS asks for permission the first time. If nothing is transcribed, allow Nuvi under Screen & System Audio Recording.",
-                 "macOS pide permiso la primera vez. Si no se transcribe nada, autoriza a Nuvi en Grabación de pantalla y audio del sistema.")
-            : tr("Automatic keeps your Bluetooth headphones at full quality; their own microphone lowers it",
-                 "Automático mantiene la calidad de tus auriculares Bluetooth; usar su micrófono la reduce")
+            ? tr(
+                "macOS asks for permission the first time. If nothing is transcribed, allow Nuvi under Screen & System Audio Recording.",
+                "macOS pide permiso la primera vez. Si no se transcribe nada, autoriza a Nuvi en Grabación de pantalla y audio del sistema.")
+            : tr(
+                "Automatic keeps your Bluetooth headphones at full quality; their own microphone lowers it",
+                "Automático mantiene la calidad de tus auriculares Bluetooth; usar su micrófono la reduce")
     }
 
     private var launchAtLoginSubtitle: String {
@@ -539,8 +581,7 @@ private struct ConfigurationPanel: View {
     private func setLaunchAtLogin(_ enabled: Bool) {
         launchAtLoginError = nil
         do {
-            if enabled { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             NuviLog.write("Nuvi: launch-at-login toggle failed: \(error)")
             launchAtLoginError = tr("Could not update login item", "No se pudo actualizar el ítem de inicio")
@@ -692,44 +733,58 @@ private struct AppearancePanel: View {
         VStack(spacing: 10) {
             ZStack {
                 Circle().fill(NuviPalette.softWhite)
-                FerrofluidView(level: mic.active ? mic.level : 0,
-                               spectrum: mic.active ? mic.spectrum : .zero,
-                               settings: store.settings,
-                               simulate: !mic.active)
-                    .clipShape(Circle())
+                FerrofluidView(
+                    level: mic.active ? mic.level : 0,
+                    spectrum: mic.active ? mic.spectrum : .zero,
+                    settings: store.settings,
+                    simulate: !mic.active
+                )
+                .clipShape(Circle())
             }
             .frame(width: 150, height: 150)
             .overlay(Circle().strokeBorder(NuviPalette.softWhite.opacity(0.12), lineWidth: 1))
             .shadow(color: NuviPalette.charcoal.opacity(0.4), radius: 8, y: 2)
 
-            Button { mic.toggle() } label: {
-                Label(mic.active ? tr("Stop", "Detener") : tr("Test with real sound", "Probar con sonido real"),
-                      systemImage: mic.active ? "stop.fill" : "waveform")
-                    .font(.system(size: 12))
+            Button {
+                mic.toggle()
+            } label: {
+                Label(
+                    mic.active ? tr("Stop", "Detener") : tr("Test with real sound", "Probar con sonido real"),
+                    systemImage: mic.active ? "stop.fill" : "waveform"
+                )
+                .font(.system(size: 12))
             }
             .buttonStyle(.bordered)
 
             if mic.active, !mic.heard, mic.input.isPlayback {
-                Text(tr("Play something on this Mac. If it stays still,\ncheck Nuvi's system audio permission.",
-                        "Reproduce algo en esta Mac. Si no se mueve,\nrevisa el permiso de audio del sistema."))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                Text(
+                    tr(
+                        "Play something on this Mac. If it stays still,\ncheck Nuvi's system audio permission.",
+                        "Reproduce algo en esta Mac. Si no se mueve,\nrevisa el permiso de audio del sistema.")
+                )
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             }
 
             if mic.denied {
-                Text(tr("Microphone access denied.\nEnable it in System Settings.",
-                        "Acceso al micrófono denegado.\nActívalo en Ajustes del Sistema."))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                Text(
+                    tr(
+                        "Microphone access denied.\nEnable it in System Settings.",
+                        "Acceso al micrófono denegado.\nActívalo en Ajustes del Sistema.")
+                )
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             }
         }
         .onDisappear { mic.stop() }
     }
 
-    private func slider(_ title: String, value: Binding<Float>,
-                        range: ClosedRange<Float>, step: Float? = nil) -> some View {
+    private func slider(
+        _ title: String, value: Binding<Float>,
+        range: ClosedRange<Float>, step: Float? = nil
+    ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(title).font(.system(size: 12))
@@ -759,10 +814,12 @@ private struct PillPlacementPreviewView: View {
                     Text(tr("Anchor point", "Punto de anclaje"))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(NuviPalette.softWhite)
-                    Text(tr(
-                        "Click any anchor to pin the pill, or drag the pill freely on screen.",
-                        "Haz clic en un punto para anclar la píldora, o arrástrala libremente."
-                    ))
+                    Text(
+                        tr(
+                            "Click any anchor to pin the pill, or drag the pill freely on screen.",
+                            "Haz clic en un punto para anclar la píldora, o arrástrala libremente."
+                        )
+                    )
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 }
@@ -937,10 +994,13 @@ private struct VocabularyPanel: View {
 
     var body: some View {
         PanelScaffold(title: tr("Vocabulary", "Vocabulario")) {
-            Text(tr("Replace recognized words with the correct spelling — useful for names and jargon SpeechAnalyzer doesn't know.",
-                    "Reemplaza palabras reconocidas por su escritura correcta — útil para nombres y jerga que el motor no conoce."))
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+            Text(
+                tr(
+                    "Replace recognized words with the correct spelling — useful for names and jargon SpeechAnalyzer doesn't know.",
+                    "Reemplaza palabras reconocidas por su escritura correcta — útil para nombres y jerga que el motor no conoce.")
+            )
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
 
             SectionHeader(text: tr("Replacements", "Reemplazos"))
             Card {
@@ -965,8 +1025,12 @@ private struct VocabularyPanel: View {
                 }
             }
 
-            Button { store.add() } label: { Label(tr("Add term", "Agregar término"), systemImage: "plus") }
-                .buttonStyle(.bordered)
+            Button {
+                store.add()
+            } label: {
+                Label(tr("Add term", "Agregar término"), systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
         }
     }
 }
@@ -1009,8 +1073,10 @@ private struct SoundPanel: View {
         PanelScaffold(title: tr("Sound", "Sonido")) {
             SectionHeader(text: tr("Sound Effects", "Efectos de sonido"))
             Card {
-                SettingRow(title: tr("Play sounds", "Reproducir sonidos"),
-                           subtitle: tr("Subtle cues when recording starts, stops, and text is inserted", "Señales sutiles al iniciar, detener e insertar texto")) {
+                SettingRow(
+                    title: tr("Play sounds", "Reproducir sonidos"),
+                    subtitle: tr("Subtle cues when recording starts, stops, and text is inserted", "Señales sutiles al iniciar, detener e insertar texto")
+                ) {
                     Toggle("", isOn: $enabled).labelsHidden()
                         .onChange(of: enabled) { _, new in SettingsStore.shared.soundEffects = new }
                 }
@@ -1091,10 +1157,14 @@ private struct ModesPanel: View {
 
     var body: some View {
         PanelScaffold(title: tr("Modes", "Modos")) {
-            Text(tr("Context profiles applied after transcription. Pick the active one here or in the menu bar, cycle it anywhere with \(shortcuts.cycleMode.displayString), or bind a mode to an app so it activates automatically.",
-                    "Perfiles de contexto aplicados después de transcribir. Elige el activo aquí o en la barra de menú, cámbialo desde cualquier lugar con \(shortcuts.cycleMode.displayString), o asocia un modo a una app para que se active automáticamente."))
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+            Text(
+                tr(
+                    "Context profiles applied after transcription. Pick the active one here or in the menu bar, cycle it anywhere with \(shortcuts.cycleMode.displayString), or bind a mode to an app so it activates automatically.",
+                    "Perfiles de contexto aplicados después de transcribir. Elige el activo aquí o en la barra de menú, cámbialo desde cualquier lugar con \(shortcuts.cycleMode.displayString), o asocia un modo a una app para que se active automáticamente."
+                )
+            )
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
 
             SectionHeader(text: tr("Active mode", "Modo activo"))
             Card {
@@ -1108,10 +1178,11 @@ private struct ModesPanel: View {
 
             SectionHeader(text: tr("All modes", "Todos los modos"))
             ForEach($store.modes) { $mode in
-                ModeEditor(mode: $mode,
-                           apps: appStore.apps,
-                           canDelete: store.modes.count > 1,
-                           onDelete: { store.delete(mode) })
+                ModeEditor(
+                    mode: $mode,
+                    apps: appStore.apps,
+                    canDelete: store.modes.count > 1,
+                    onDelete: { store.delete(mode) })
             }
 
             Menu {
@@ -1156,8 +1227,10 @@ private struct ModeEditor: View {
                 }
 
                 RowDivider()
-                SettingRow(title: tr("Remove the final period", "Quitar el punto final"),
-                           subtitle: tr("As people write in a chat", "Como se escribe en un chat")) {
+                SettingRow(
+                    title: tr("Remove the final period", "Quitar el punto final"),
+                    subtitle: tr("As people write in a chat", "Como se escribe en un chat")
+                ) {
                     Toggle("", isOn: $mode.dropsFinalPeriod).labelsHidden()
                 }
 
@@ -1174,12 +1247,17 @@ private struct ModeEditor: View {
                 .padding(.horizontal, 14).padding(.vertical, 9)
 
                 RowDivider()
-                SettingRow(title: tr("Auto-activate for app", "Auto-activar por app"),
-                           subtitle: tr("Selected automatically when this app is frontmost", "Se selecciona automáticamente cuando esta app está al frente")) {
-                    Picker("", selection: Binding(
-                        get: { mode.autoActivateBundleID ?? "" },
-                        set: { mode.autoActivateBundleID = $0.isEmpty ? nil : $0 }
-                    )) {
+                SettingRow(
+                    title: tr("Auto-activate for app", "Auto-activar por app"),
+                    subtitle: tr("Selected automatically when this app is frontmost", "Se selecciona automáticamente cuando esta app está al frente")
+                ) {
+                    Picker(
+                        "",
+                        selection: Binding(
+                            get: { mode.autoActivateBundleID ?? "" },
+                            set: { mode.autoActivateBundleID = $0.isEmpty ? nil : $0 }
+                        )
+                    ) {
                         Text(tr("None", "Ninguna")).tag("")
                         ForEach(apps, id: \.bundleID) { Text($0.name).tag($0.bundleID) }
                         // The bound app may not be running; without its tag the menu would be blank.
@@ -1258,15 +1336,19 @@ private struct HistoryPanel: View {
                 Button(tr("Delete all", "Borrar todo"), role: .destructive) { apply(period) }
                 Button(tr("Cancel", "Cancelar"), role: .cancel) {}
             } message: { _ in
-                Text(tr("There is text older than that period, so the whole history will be deleted now. This cannot be undone.",
+                Text(
+                    tr(
+                        "There is text older than that period, so the whole history will be deleted now. This cannot be undone.",
                         "Hay texto más antiguo que ese plazo, así que se borrará ahora todo el historial. No se puede deshacer."))
             }
 
             if let error = store.lastPersistenceError {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(tr("History could not be saved or fully removed", "No se pudo guardar o eliminar completamente el historial"),
-                          systemImage: "exclamationmark.triangle")
-                        .font(.callout.weight(.semibold))
+                    Label(
+                        tr("History could not be saved or fully removed", "No se pudo guardar o eliminar completamente el historial"),
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .font(.callout.weight(.semibold))
                     Text(error).font(.caption).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                     Text(tr("Use Clear all to retry removing stored history.", "Usa Borrar todo para volver a intentar eliminar el historial guardado."))

@@ -58,7 +58,8 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
 
     init?(mtkView: MTKView) {
         guard let device = mtkView.device ?? MTLCreateSystemDefaultDevice(),
-              let queue = device.makeCommandQueue() else {
+            let queue = device.makeCommandQueue()
+        else {
             return nil
         }
         self.device = device
@@ -105,8 +106,9 @@ final class FerrofluidRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard let descriptor = view.currentRenderPassDescriptor,
-              let drawable = view.currentDrawable,
-              let command = queue.makeCommandBuffer() else { return }
+            let drawable = view.currentDrawable,
+            let command = queue.makeCommandBuffer()
+        else { return }
 
         descriptor.colorAttachments[0].loadAction = .clear
         descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)

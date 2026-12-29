@@ -5,12 +5,13 @@ import Speech
 
 final class SpeechAnalyzerEngineTests: XCTestCase {
     func testAnalyzerInputQueueCountsDropsAndPreservesOldestSlices() async throws {
-        let format = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 16_000,
-            channels: 1,
-            interleaved: false
-        ))
+        let format = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 16_000,
+                channels: 1,
+                interleaved: false
+            ))
         let (stream, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream(
             bufferingPolicy: .bufferingOldest(2)
         )
@@ -58,12 +59,13 @@ final class SpeechAnalyzerEngineTests: XCTestCase {
     }
 
     func testAnalyzerInputQueueReportsTerminationWithoutCountingItAsDrop() throws {
-        let format = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 16_000,
-            channels: 1,
-            interleaved: false
-        ))
+        let format = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 16_000,
+                channels: 1,
+                interleaved: false
+            ))
         let (_, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream(
             bufferingPolicy: .bufferingOldest(1)
         )
@@ -85,8 +87,10 @@ final class SpeechAnalyzerEngineTests: XCTestCase {
         // AnalyzerInput.data(from:) traps on the old Float32 fixture on macOS 27.
         // Queue policy is tested above with the original PCM buffers; this covers
         // the framework boundary without its deprecated buffer reconstruction.
-        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16,
-            sampleRate: 16_000, channels: 1, interleaved: false))
+        let format = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatInt16,
+                sampleRate: 16_000, channels: 1, interleaved: false))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
         buffer.frameLength = 160
         buffer.int16ChannelData![0].initialize(repeating: 0, count: 160)

@@ -27,10 +27,12 @@ final class WhisperKitLiveRuntimeProbeTests: XCTestCase {
         let (audio, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream(bufferingPolicy: .bufferingOldest(8))
         let feeder = Task {
             while file.framePosition < file.length {
-                guard let buffer = AVAudioPCMBuffer(
-                    pcmFormat: file.processingFormat,
-                    frameCapacity: 1_600
-                ) else { break }
+                guard
+                    let buffer = AVAudioPCMBuffer(
+                        pcmFormat: file.processingFormat,
+                        frameCapacity: 1_600
+                    )
+                else { break }
                 try file.read(into: buffer)
                 guard buffer.frameLength > 0 else { break }
                 continuation.yield(buffer)

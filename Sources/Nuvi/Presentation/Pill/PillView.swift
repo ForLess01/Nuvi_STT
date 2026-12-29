@@ -26,7 +26,11 @@ struct PillView: View {
         .glassEffect(.regular, in: .capsule)
         .background { PillMist(sound: mistSound) }
         .fixedSize()
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in onResize() }
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: { _ in
+            onResize()
+        }
         // Always dark, also on a light desktop.
         .environment(\.colorScheme, .dark)
     }
@@ -153,8 +157,10 @@ private struct PillClock: View {
             Text(clock.text(at: context.date))
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(clock.isEnding(at: context.date)
-                                 ? NuviPalette.lavender : NuviPalette.softWhite.opacity(0.62))
+                .foregroundStyle(
+                    clock.isEnding(at: context.date)
+                        ? NuviPalette.lavender : NuviPalette.softWhite.opacity(0.62)
+                )
                 // Room for "10:00": the panel is not resized every second.
                 .frame(minWidth: 34, alignment: .trailing)
         }

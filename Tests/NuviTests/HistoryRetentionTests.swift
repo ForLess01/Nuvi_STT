@@ -19,8 +19,9 @@ final class HistoryRetentionTests: XCTestCase {
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
     private func makeStore(fileManager: FileManager = .default) -> HistoryStore {
-        HistoryStore(persistenceURL: file, legacyPersistenceURL: old, isHistoryEnabled: { self.isEnabled },
-                     fileManager: fileManager, retention: { self.retention }, now: { self.now })
+        HistoryStore(
+            persistenceURL: file, legacyPersistenceURL: old, isHistoryEnabled: { self.isEnabled },
+            fileManager: fileManager, retention: { self.retention }, now: { self.now })
     }
 
     private func write(_ entries: [(String, TimeInterval)], to url: URL) throws {
@@ -184,8 +185,9 @@ final class HistoryRetentionTests: XCTestCase {
         try write([("expired", 3_601)], to: file)
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
         defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
-        let store = HistoryStore(persistenceURL: file, isHistoryEnabled: { true },
-                                 retention: { .hour }, retryInterval: 0.2)
+        let store = HistoryStore(
+            persistenceURL: file, isHistoryEnabled: { true },
+            retention: { .hour }, retryInterval: 0.2)
         store.add("keep")
         store.flushPersistence()
         XCTAssertNotNil(store.lastPersistenceError)

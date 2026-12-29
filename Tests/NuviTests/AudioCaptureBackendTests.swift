@@ -64,11 +64,12 @@ final class AudioCaptureBackendTests: XCTestCase {
         let loss = AudioCaptureLoss(ringDrops: 1, oversizedSlices: 2, streamDrops: 3, allocationFailures: 4)
         let updated = diagnostics.with(loss: loss).with(cleanupComplete: false)
         XCTAssertEqual(updated.loss, loss)
-        XCTAssertEqual(updated.withEffectiveFormats(
-            inputClientFormat: try XCTUnwrap(diagnostics.inputClientFormat),
-            outputClientFormat: diagnostics.outputClientFormat,
-            maximumFramesPerSlice: 256
-        ).loss, loss)
+        XCTAssertEqual(
+            updated.withEffectiveFormats(
+                inputClientFormat: try XCTUnwrap(diagnostics.inputClientFormat),
+                outputClientFormat: diagnostics.outputClientFormat,
+                maximumFramesPerSlice: 256
+            ).loss, loss)
     }
 
     func testNextPTTSessionUsesChangedDefaultOutput() throws {
@@ -186,9 +187,10 @@ final class AudioCaptureBackendTests: XCTestCase {
         let context = try XCTUnwrap(callback.inputProcRefCon)
         var flags = AudioUnitRenderActionFlags(rawValue: 0)
         var timestamp = AudioTimeStamp()
-        XCTAssertEqual(callback.inputProc?(
-            context, &flags, &timestamp, 1, 1200, nil
-        ), noErr)
+        XCTAssertEqual(
+            callback.inputProc?(
+                context, &flags, &timestamp, 1, 1200, nil
+            ), noErr)
         service.stop()
         var iterator = stream.makeAsyncIterator()
         let buffer = await iterator.next()
@@ -826,9 +828,10 @@ final class AudioCaptureBackendTests: XCTestCase {
         )
         for _ in 0..<5 {
             let before = operations.disposeCount
-            XCTAssertThrowsError(try nextFactory.makeBackend(
-                configuration: AudioCaptureConfiguration(duckOtherAudio: true), inputDevice: 101
-            ))
+            XCTAssertThrowsError(
+                try nextFactory.makeBackend(
+                    configuration: AudioCaptureConfiguration(duckOtherAudio: true), inputDevice: 101
+                ))
             XCTAssertLessThanOrEqual(operations.disposeCount - before, 1, "One admission has bounded retry work")
             XCTAssertTrue(nextOperations.createdSubtypes.isEmpty, "No new unit before teardown succeeds")
         }
@@ -882,8 +885,9 @@ final class AudioCaptureBackendTests: XCTestCase {
         // Baseline can fail this bounded assertion, then release the lifecycle
         // and drain every worker rather than leaving a deadlocked test process.
         let retentionResult = retained.wait(timeout: .now() + 1)
-        XCTAssertEqual(retentionResult, .success,
-                       "Quarantine must not hold its lock while waiting on a lifecycle")
+        XCTAssertEqual(
+            retentionResult, .success,
+            "Quarantine must not hold its lock while waiting on a lifecycle")
         releaseLifecycle.signal()
         XCTAssertEqual(pruneFinished.wait(timeout: .now() + 2), .success)
         XCTAssertEqual(holderFinished.wait(timeout: .now() + 2), .success)
@@ -1036,9 +1040,10 @@ final class AudioCaptureBackendTests: XCTestCase {
         var flags = AudioUnitRenderActionFlags(rawValue: 0)
         var timestamp = AudioTimeStamp()
         XCTAssertTrue(fixture.session.enterCallback())
-        XCTAssertEqual(fixture.session.render(
-            actionFlags: &flags, timeStamp: &timestamp, busNumber: 1, frames: 16
-        ), noErr)
+        XCTAssertEqual(
+            fixture.session.render(
+                actionFlags: &flags, timeStamp: &timestamp, busNumber: 1, frames: 16
+            ), noErr)
         fixture.session.leaveCallback()
         fixture.session.publishAvailableChunksForTesting()
         var iterator = fixture.stream.makeAsyncIterator()
@@ -1181,14 +1186,16 @@ final class AudioCaptureBackendTests: XCTestCase {
 
         XCTAssertEqual(status, noErr)
         XCTAssertEqual(flags.rawValue & (1 << 4), 1 << 4)
-        XCTAssertTrue(UnsafeBufferPointer(
-            start: first.assumingMemoryBound(to: UInt8.self),
-            count: 16
-        ).allSatisfy { $0 == 0 })
-        XCTAssertTrue(UnsafeBufferPointer(
-            start: second.assumingMemoryBound(to: UInt8.self),
-            count: 24
-        ).allSatisfy { $0 == 0 })
+        XCTAssertTrue(
+            UnsafeBufferPointer(
+                start: first.assumingMemoryBound(to: UInt8.self),
+                count: 16
+            ).allSatisfy { $0 == 0 })
+        XCTAssertTrue(
+            UnsafeBufferPointer(
+                start: second.assumingMemoryBound(to: UInt8.self),
+                count: 24
+            ).allSatisfy { $0 == 0 })
     }
 }
 
@@ -1337,10 +1344,11 @@ private final class RecordingNativeOperations: AudioUnitNativeOperations, @unche
         data: UnsafeMutableRawPointer,
         size: UInt32
     ) -> OSStatus {
-        let bytes = Array(UnsafeBufferPointer(
-            start: data.assumingMemoryBound(to: UInt8.self),
-            count: Int(size)
-        ))
+        let bytes = Array(
+            UnsafeBufferPointer(
+                start: data.assumingMemoryBound(to: UInt8.self),
+                count: Int(size)
+            ))
         setCalls.append(PropertyCall(property: property, scope: scope, element: element, size: size, bytes: bytes))
         if property == kAudioOutputUnitProperty_SetInputCallback {
             captureCallback = data.load(as: AURenderCallbackStruct.self)
@@ -1357,11 +1365,12 @@ private final class RecordingNativeOperations: AudioUnitNativeOperations, @unche
         if property == kAudioUnitProperty_StreamFormat {
             let format = data.load(as: AudioStreamBasicDescription.self)
             formatValues[FormatKey(scope: scope, element: element)] = format
-            formatWrites.append(FormatWrite(
-                scope: scope,
-                element: element,
-                format: format
-            ))
+            formatWrites.append(
+                FormatWrite(
+                    scope: scope,
+                    element: element,
+                    format: format
+                ))
         }
         return setStatus
     }
@@ -1388,10 +1397,12 @@ private final class RecordingNativeOperations: AudioUnitNativeOperations, @unche
             )
             size = UInt32(MemoryLayout<AudioDeviceID>.size)
         case kAudioUnitProperty_StreamFormat:
-            var format = formatValues[FormatKey(scope: scope, element: element)]
+            var format =
+                formatValues[FormatKey(scope: scope, element: element)]
                 ?? (scope == kAudioUnitScope_Input && element == 1 ? inputHardware : outputHardware)
             if coerceClientFormatsOnReadback || coercedClientElement == element,
-               formatValues[FormatKey(scope: scope, element: element)] != nil {
+                formatValues[FormatKey(scope: scope, element: element)] != nil
+            {
                 format.mChannelsPerFrame += 1
             }
             data.storeBytes(of: format, as: AudioStreamBasicDescription.self)
@@ -1473,12 +1484,13 @@ private final class RecordingNativeOperations: AudioUnitNativeOperations, @unche
         }
         addListenerCount += 1
         guard addListenerStatus == noErr else { return addListenerStatus }
-        addedListeners.append(ListenerCall(
-            objectID: objectID,
-            address: address.pointee,
-            queue: queue,
-            listener: listener
-        ))
+        addedListeners.append(
+            ListenerCall(
+                objectID: objectID,
+                address: address.pointee,
+                queue: queue,
+                listener: listener
+            ))
         return noErr
     }
 
@@ -1489,12 +1501,13 @@ private final class RecordingNativeOperations: AudioUnitNativeOperations, @unche
         listener: @escaping AudioObjectPropertyListenerBlock
     ) -> OSStatus {
         events.append("removeListener")
-        removedListeners.append(ListenerCall(
-            objectID: objectID,
-            address: address.pointee,
-            queue: queue,
-            listener: listener
-        ))
+        removedListeners.append(
+            ListenerCall(
+                objectID: objectID,
+                address: address.pointee,
+                queue: queue,
+                listener: listener
+            ))
         return removeListenerStatus
     }
 

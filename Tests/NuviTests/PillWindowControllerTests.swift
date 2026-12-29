@@ -22,9 +22,11 @@ final class PillWindowControllerTests: XCTestCase {
     func testIdenticalGeometrySkipsMutationButGrowthShrinkAndMovementDoNot() {
         let original = NSRect(x: 10, y: 20, width: 100, height: 30)
         XCTAssertFalse(PillWindowController.needsGeometryUpdate(current: original, proposed: original))
-        for frame in [NSRect(x: 10, y: 20, width: 120, height: 30),
-                      NSRect(x: 10, y: 20, width: 80, height: 30),
-                      NSRect(x: 50, y: 20, width: 100, height: 30)] {
+        for frame in [
+            NSRect(x: 10, y: 20, width: 120, height: 30),
+            NSRect(x: 10, y: 20, width: 80, height: 30),
+            NSRect(x: 50, y: 20, width: 100, height: 30)
+        ] {
             XCTAssertTrue(PillWindowController.needsGeometryUpdate(current: original, proposed: frame))
         }
     }

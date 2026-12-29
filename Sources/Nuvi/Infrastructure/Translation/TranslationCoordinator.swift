@@ -25,10 +25,11 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
     /// hosting when the language pair is already installed locally.
     struct DirectBackend {
         let checkAvailability: @Sendable (Locale.Language, Locale.Language) async -> PairAvailability
-        let makeSession: (Locale.Language, Locale.Language) -> (
-            translate: (String) async throws -> String,
-            cancel: () -> Void
-        )
+        let makeSession:
+            (Locale.Language, Locale.Language) -> (
+                translate: (String) async throws -> String,
+                cancel: () -> Void
+            )
 
         static let live = DirectBackend(
             checkAvailability: { source, target in
@@ -76,18 +77,19 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
         TranslationCoordinator(directBackend: .live)
     }
 
-    init(translationTimeout: UInt64 = 5_000_000_000,
-         preparationTimeout: UInt64 = 60_000_000_000,
-         scheduleTimeout: @escaping TimeoutScheduler = { duration, action in
-             let timer = Task { @MainActor in
-                 do { try await Task.sleep(nanoseconds: duration) }
-                 catch { return }
-                 guard !Task.isCancelled else { return }
-                 action()
-             }
-             return { timer.cancel() }
-         },
-         directBackend: DirectBackend? = nil) {
+    init(
+        translationTimeout: UInt64 = 5_000_000_000,
+        preparationTimeout: UInt64 = 60_000_000_000,
+        scheduleTimeout: @escaping TimeoutScheduler = { duration, action in
+            let timer = Task { @MainActor in
+                do { try await Task.sleep(nanoseconds: duration) } catch { return }
+                guard !Task.isCancelled else { return }
+                action()
+            }
+            return { timer.cancel() }
+        },
+        directBackend: DirectBackend? = nil
+    ) {
         self.translationTimeout = translationTimeout
         self.preparationTimeout = preparationTimeout
         self.scheduleTimeout = scheduleTimeout
@@ -101,9 +103,11 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                begin(PendingRequest(id: id, text: text,
-                                     sourceLanguage: Self.detectedSourceLanguage(text),
-                                     targetLanguage: targetLanguage, continuation: continuation))
+                begin(
+                    PendingRequest(
+                        id: id, text: text,
+                        sourceLanguage: Self.detectedSourceLanguage(text),
+                        targetLanguage: targetLanguage, continuation: continuation))
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.cancel(id: id) }
@@ -125,17 +129,21 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
 
     func perform(using session: TranslationSession) async {
         guard !Task.isCancelled, let request = pending,
-              session.sourceLanguage == request.sourceLanguage,
-              session.targetLanguage == request.targetLanguage else { return }
-        await perform(prepare: { try await session.prepareTranslation() },
-                      translate: { try await session.translate($0).targetText },
-                      cancel: { session.cancel() })
+            session.sourceLanguage == request.sourceLanguage,
+            session.targetLanguage == request.targetLanguage
+        else { return }
+        await perform(
+            prepare: { try await session.prepareTranslation() },
+            translate: { try await session.translate($0).targetText },
+            cancel: { session.cancel() })
     }
 
     /// Injectable operations exercise deadlines and cancellation without language downloads.
-    func perform(prepare: @escaping () async throws -> Void,
-                 translate: @escaping (String) async throws -> String,
-                 cancel: @escaping () -> Void) async {
+    func perform(
+        prepare: @escaping () async throws -> Void,
+        translate: @escaping (String) async throws -> String,
+        cancel: @escaping () -> Void
+    ) async {
         guard !Task.isCancelled, let request = pending, performingID != request.id else { return }
         performingID = request.id
         cancelOperation = cancel
@@ -204,12 +212,14 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
 
     private func publishViewHostedConfiguration(for request: PendingRequest) {
         if var previous = lastConfiguration,
-           previous.source == request.sourceLanguage, previous.target == request.targetLanguage {
+            previous.source == request.sourceLanguage, previous.target == request.targetLanguage
+        {
             previous.invalidate()
             lastConfiguration = previous
         } else {
-            lastConfiguration = TranslationSession.Configuration(source: request.sourceLanguage,
-                                                                target: request.targetLanguage)
+            lastConfiguration = TranslationSession.Configuration(
+                source: request.sourceLanguage,
+                target: request.targetLanguage)
         }
         configuration = lastConfiguration
         // Budget user interaction and asset preparation separately. With an

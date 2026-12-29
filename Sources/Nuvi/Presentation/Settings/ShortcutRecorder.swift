@@ -7,7 +7,7 @@ import AppKit
 @MainActor
 final class ShortcutRecording: ObservableObject {
     @Published var active = false
-    @Published var preview = ""   // live feedback of held modifiers
+    @Published var preview = "" // live feedback of held modifiers
     private var monitor: Any?
     private var accumulated: NSEvent.ModifierFlags = []
     var onCommit: ((KeyCombo) -> Void)?

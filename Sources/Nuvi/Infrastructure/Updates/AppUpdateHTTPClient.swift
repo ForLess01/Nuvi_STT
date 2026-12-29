@@ -19,14 +19,18 @@ final class AppUpdateHTTPClient: NSObject, URLSessionTaskDelegate {
         request.setValue("Nuvi-Update-Check", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.url == Self.endpoint,
-              data.count <= 1_048_576 else { throw URLError(.badServerResponse) }
-        return AppUpdateResponse(data: data, status: http.statusCode,
-                                 retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
+            data.count <= 1_048_576
+        else { throw URLError(.badServerResponse) }
+        return AppUpdateResponse(
+            data: data, status: http.statusCode,
+            retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
         completionHandler(nil)
     }
 }

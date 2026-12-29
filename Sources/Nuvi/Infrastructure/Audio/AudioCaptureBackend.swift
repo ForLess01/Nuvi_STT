@@ -211,7 +211,8 @@ internal final class SystemAudioDeviceProvider: AudioDeviceProvider, @unchecked 
         var value: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr,
-              size >= UInt32(MemoryLayout<UInt32>.size) else { return nil }
+            size >= UInt32(MemoryLayout<UInt32>.size)
+        else { return nil }
         return value != 0
     }
 }
@@ -457,7 +458,8 @@ private final class AudioRouteListenerContext: @unchecked Sendable {
         guard state.load(ordering: .acquiring) & Self.deactivatedBit == 0 else { return }
         queue.async { [weak self] in
             guard let self,
-                  self.state.load(ordering: .acquiring) & Self.deactivatedBit == 0 else { return }
+                self.state.load(ordering: .acquiring) & Self.deactivatedBit == 0
+            else { return }
             self.handler()
         }
     }
@@ -950,7 +952,8 @@ internal final class NativeAudioUnitFailureQuarantine: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard entries.map(\.lifecycle).elementsEqual(snapshot, by: { $0 === $1 }),
-              entries.count + reservations < capacity else { return false }
+            entries.count + reservations < capacity
+        else { return false }
         reservations += 1
         return true
     }
@@ -999,7 +1002,8 @@ private func makeRouteListenerRegistrations(
     )
 
     // Without a bound output, a new default output does not concern the capture.
-    var registrations = outputDevice == AudioDeviceID(kAudioObjectUnknown)
+    var registrations =
+        outputDevice == AudioDeviceID(kAudioObjectUnknown)
         ? []
         : [AudioPropertyListenerTarget(objectID: systemObject, address: defaultOutput)]
     for device in [inputDevice, outputDevice] where device != AudioDeviceID(kAudioObjectUnknown) {
@@ -1125,7 +1129,8 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
                             // unit has a readable effective route. Startup still
                             // verifies after both initialize and start.
                             guard self.nativeLifecycle.canValidateRunningRoute,
-                                  !self.routeInvalidated else { return false }
+                                !self.routeInvalidated
+                            else { return false }
                             do {
                                 try self.verifyCurrentDevices(stage: "route notification")
                                 try self.verifyDeviceAvailability()
@@ -1143,7 +1148,7 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
                         if incompatible { nativeLifecycle.requestCurrentCaptureCleanup() }
                     }
                 )
-            } catch where kind == .hal {
+            } catch  where kind == .hal {
                 // Plain capture works without the warning; it only loses the clean ending.
                 NuviLog.write("Nuvi/audio: device changes will not be noticed: \(String(describing: error))")
             }
@@ -1265,8 +1270,7 @@ private final class NativeAudioCaptureBackend: AudioCaptureBackend, @unchecked S
         let effectiveMaximum = try readMaximumFrames(stage: stage)
         guard effectiveMaximum > 0, effectiveMaximum <= maximumFramesPerSlice else {
             throw setupFailure(
-                "The native maximum frame capacity changed during \(stage) " +
-                "(effective \(effectiveMaximum), allocated \(maximumFramesPerSlice))"
+                "The native maximum frame capacity changed during \(stage) " + "(effective \(effectiveMaximum), allocated \(maximumFramesPerSlice))"
             )
         }
         diagnostics = diagnostics.withEffectiveFormats(
@@ -1381,8 +1385,10 @@ internal final class NativeAudioCaptureBackendFactory: AudioCaptureBackendFactor
             guard inputDevice != AudioDeviceID(kAudioObjectUnknown) else {
                 throw AudioCaptureError.microphoneUnavailable("No input device")
             }
-            try setIO(liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Input, element: 1, value: 1, failure: halFailure)
-            try setIO(liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Output, element: 0, value: 0, failure: halFailure)
+            try setIO(
+                liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Input, element: 1, value: 1, failure: halFailure)
+            try setIO(
+                liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Output, element: 0, value: 0, failure: halFailure)
             try setCurrentDevice(liveLifecycle.handle, inputDevice: inputDevice, element: 0, failure: halFailure)
 
             let hardware = try readFormat(
@@ -1445,14 +1451,19 @@ internal final class NativeAudioCaptureBackendFactory: AudioCaptureBackendFactor
                 throw nativeDuckingFailure("No supported input device is available")
             }
             guard let outputDevice = devices.defaultOutputDeviceID(),
-                  outputDevice != AudioDeviceID(kAudioObjectUnknown) else {
+                outputDevice != AudioDeviceID(kAudioObjectUnknown)
+            else {
                 throw nativeDuckingFailure("No current output device is available")
             }
 
             // VPIO is intentionally full duplex: bus 1 captures the selected
             // microphone while bus 0 receives the zero-filled output callback.
-            try setIO(liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Input, element: 1, value: 1, failure: nativeDuckingFailure)
-            try setIO(liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Output, element: 0, value: 1, failure: nativeDuckingFailure)
+            try setIO(
+                liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Input, element: 1, value: 1,
+                failure: nativeDuckingFailure)
+            try setIO(
+                liveLifecycle.handle, property: kAudioOutputUnitProperty_EnableIO, scope: kAudioUnitScope_Output, element: 0, value: 1,
+                failure: nativeDuckingFailure)
             try setCurrentDevice(liveLifecycle.handle, inputDevice: inputDevice, element: 1, failure: nativeDuckingFailure)
             try setCurrentDevice(liveLifecycle.handle, inputDevice: outputDevice, element: 0, failure: nativeDuckingFailure)
             try verifyCurrentDevice(

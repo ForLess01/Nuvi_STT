@@ -99,17 +99,20 @@ final class ModifierHotkeyTests: XCTestCase {
             var handlers: [(NSEvent.EventTypeMask, (NSEvent) -> Void)] = []
             let hotkey = ModifierHotkey(
                 mask: .function, activationDelay: 0.01, currentModifierFlags: { [.function] },
-                installGlobal: { mask, handler in handlers.append((mask, handler)); return 1 },
+                installGlobal: { mask, handler in
+                    handlers.append((mask, handler)); return 1
+                },
                 installLocal: { _, _ in 1 }, removeMonitor: { _ in },
                 onPress: { pressed = true }, onRelease: { released = true }
             )
             hotkey.register()
             hotkey.handleFlagsChanged(.function)
             await waitUntil(timeout: 1) { pressed }
-            let event = try XCTUnwrap(NSEvent.otherEvent(
-                with: .systemDefined, location: .zero, modifierFlags: .function, timestamp: 0,
-                windowNumber: 0, context: nil, subtype: subtype, data1: 0, data2: 0
-            ))
+            let event = try XCTUnwrap(
+                NSEvent.otherEvent(
+                    with: .systemDefined, location: .zero, modifierFlags: .function, timestamp: 0,
+                    windowNumber: 0, context: nil, subtype: subtype, data1: 0, data2: 0
+                ))
             handlers.filter { $0.0 == .systemDefined }.forEach { $0.1(event) }
             XCTAssertEqual(released, ends, "subtype \(subtype)")
             hotkey.unregister()
@@ -123,15 +126,18 @@ final class ModifierHotkeyTests: XCTestCase {
             var handlers: [(NSEvent.EventTypeMask, (NSEvent) -> Void)] = []
             let hotkey = ModifierHotkey(
                 mask: mask, activationDelay: 0.03, currentModifierFlags: { mask },
-                installGlobal: { mask, handler in handlers.append((mask, handler)); return 1 },
+                installGlobal: { mask, handler in
+                    handlers.append((mask, handler)); return 1
+                },
                 installLocal: { _, _ in 1 }, removeMonitor: { _ in }, onPress: { pressed = true }
             )
             hotkey.register()
             hotkey.handleFlagsChanged(mask)
-            let click = try XCTUnwrap(NSEvent.otherEvent(
-                with: .systemDefined, location: .zero, modifierFlags: mask, timestamp: 0,
-                windowNumber: 0, context: nil, subtype: 7, data1: 0, data2: 0
-            ))
+            let click = try XCTUnwrap(
+                NSEvent.otherEvent(
+                    with: .systemDefined, location: .zero, modifierFlags: mask, timestamp: 0,
+                    windowNumber: 0, context: nil, subtype: 7, data1: 0, data2: 0
+                ))
             handlers.filter { $0.0 == .systemDefined }.forEach { $0.1(click) }
             try await Task.sleep(nanoseconds: 100_000_000)
             XCTAssertEqual(pressed, starts)

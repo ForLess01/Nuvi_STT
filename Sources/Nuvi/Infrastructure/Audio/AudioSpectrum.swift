@@ -1,10 +1,10 @@
 import Foundation
 
 public struct AudioSpectrum: Sendable, Equatable {
-    public var level: Float   // 0...1 overall RMS
-    public var bass: Float    // 0...1 (20 - 250 Hz)
-    public var mid: Float     // 0...1 (250 - 2500 Hz)
-    public var treble: Float  // 0...1 (2500 - 8000 Hz)
+    public var level: Float // 0...1 overall RMS
+    public var bass: Float // 0...1 (20 - 250 Hz)
+    public var mid: Float // 0...1 (250 - 2500 Hz)
+    public var treble: Float // 0...1 (2500 - 8000 Hz)
     /// Loudness of eight pitch bands from 80 Hz to 8 kHz, low to high. Unlike `level`
     /// it never clips, so loud sounds keep their dynamics.
     public var bands: SIMD8<Float>

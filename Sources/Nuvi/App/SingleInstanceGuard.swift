@@ -52,7 +52,8 @@ final class SingleInstanceGuard {
     private static func posixCode(from error: Error) -> Int32 {
         let nsError = error as NSError
         if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError,
-           underlying.domain == NSPOSIXErrorDomain {
+            underlying.domain == NSPOSIXErrorDomain
+        {
             return Int32(underlying.code)
         }
         if nsError.domain == NSPOSIXErrorDomain {
@@ -73,9 +74,12 @@ final class SingleInstanceGuard {
 
     @discardableResult
     static func activateExistingApplication(bundleIdentifier: String) -> Bool {
-        guard let existing = NSRunningApplication
-            .runningApplications(withBundleIdentifier: bundleIdentifier)
-            .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) else {
+        guard
+            let existing =
+                NSRunningApplication
+                .runningApplications(withBundleIdentifier: bundleIdentifier)
+                .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier })
+        else {
             return false
         }
         return existing.activate(options: [.activateAllWindows])

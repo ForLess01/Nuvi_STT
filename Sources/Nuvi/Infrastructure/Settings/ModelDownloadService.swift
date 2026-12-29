@@ -1,10 +1,10 @@
 import Foundation
 import Combine
 #if canImport(WhisperKit)
-import WhisperKit
+    import WhisperKit
 #endif
 #if canImport(FluidAudio)
-import FluidAudio
+    import FluidAudio
 #endif
 
 /// Which transcription backend a catalog model belongs to. The two families
@@ -76,11 +76,13 @@ public struct AppModel: Identifiable, Codable, Equatable {
         retired = try c.decodeIfPresent(Bool.self, forKey: .retired) ?? false
     }
 
-    public init(id: String, name: String, desc: String, descEs: String? = nil, engine: ModelEngine,
-                errorsEs: Double? = nil, errorsEn: Double? = nil, speed: Double? = nil,
-                sizeBytes: Int64 = 1, ramBytes: Int64? = nil, languages: Int = 1,
-                icon: String = "waveform", downloadUrl: String? = nil, parakeetVersion: String? = nil,
-                recommended: Bool = false, retired: Bool = false) {
+    public init(
+        id: String, name: String, desc: String, descEs: String? = nil, engine: ModelEngine,
+        errorsEs: Double? = nil, errorsEn: Double? = nil, speed: Double? = nil,
+        sizeBytes: Int64 = 1, ramBytes: Int64? = nil, languages: Int = 1,
+        icon: String = "waveform", downloadUrl: String? = nil, parakeetVersion: String? = nil,
+        recommended: Bool = false, retired: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.desc = desc
@@ -121,9 +123,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     private final class DownloadAttempt {
         let token: UUID
         var task: Task<Void, Never>?
-#if canImport(WhisperKit)
-        var whisperTokenizer: (any WhisperTokenizer)?
-#endif
+        #if canImport(WhisperKit)
+            var whisperTokenizer: (any WhisperTokenizer)?
+        #endif
 
         init(token: UUID) {
             self.token = token
@@ -186,11 +188,11 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     /// These roots are never re-used, published, scanned, or auto-deleted
     /// within the current process; subsequent launches reclaim them safely.
     private(set) var retainedSDKRoots: [URL] = []
-#if canImport(WhisperKit)
-    private var whisperTokenizers: [String: any WhisperTokenizer] = [:]
-    internal var whisperAssetAcquisitionOverride: StagedDownloadOperation?
-    internal var whisperTokenizerPreparationOverride: ((ModelVariant, URL, [URL]) async throws -> any WhisperTokenizer)?
-#endif
+    #if canImport(WhisperKit)
+        private var whisperTokenizers: [String: any WhisperTokenizer] = [:]
+        internal var whisperAssetAcquisitionOverride: StagedDownloadOperation?
+        internal var whisperTokenizerPreparationOverride: ((ModelVariant, URL, [URL]) async throws -> any WhisperTokenizer)?
+    #endif
     private var inventoryGeneration = 0
     private var inventoryTask: Task<Void, Never>?
     private let parakeetModelBaseOverride: URL?
@@ -231,7 +233,8 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     ) {
         self.whisperDownloadOperation = whisperDownloadOperation
         self.parakeetDownloadOperation = parakeetDownloadOperation
-        self.modelDownloadBaseOverride = modelDownloadBase ?? FileManager.default.temporaryDirectory.appendingPathComponent("nuvi-test-models-\(UUID().uuidString)")
+        self.modelDownloadBaseOverride =
+            modelDownloadBase ?? FileManager.default.temporaryDirectory.appendingPathComponent("nuvi-test-models-\(UUID().uuidString)")
         self.parakeetModelBaseOverride = parakeetModelBase ?? self.modelDownloadBaseOverride
         self.deletionOperation = deletionOperation
         self.stagedDownloadOperation = stagedDownloadOperation
@@ -240,7 +243,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         super.init()
         catalog = testingCatalog
     }
-    
+
     public func loadCatalog() {
         guard let url = Self.catalogURL() else {
             NuviLog.write("Nuvi: ModelsCatalog.json not found in any known location")
@@ -274,7 +277,8 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         if let resources = Bundle.main.resourceURL {
             let nested = resources.appendingPathComponent("Nuvi_Nuvi.bundle")
             if let bundle = Bundle(url: nested),
-               let url = bundle.url(forResource: name, withExtension: ext) {
+                let url = bundle.url(forResource: name, withExtension: ext)
+            {
                 return url
             }
         }
@@ -284,7 +288,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         }
         return nil
     }
-    
+
     public func refreshDownloadedModels() {
         inventoryGeneration += 1
         let generation = inventoryGeneration
@@ -296,8 +300,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         let operation = inventoryOperation
         inventoryTask = Task.detached(priority: .utility) { [weak self] in
             let downloaded: Set<String>
-            if let operation { downloaded = operation() }
-            else {
+            if let operation {
+                downloaded = operation()
+            } else {
                 let whisperBase = base ?? (try? ModelStorage.whisperKitBase(create: false))
                 var available = Self.downloadedWhisperVariants(
                     base: whisperBase,
@@ -332,17 +337,20 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
     private nonisolated static func isCompleteParakeetModel(version: String, root: URL?) -> Bool {
         guard let directory = ModelStorage.parakeetDirectory(version: version, root: root),
-              let required = ModelStorage.parakeetRequiredFiles(version: version),
-              required.bundles.allSatisfy({ containsNonEmptyRegularFile(in: directory.appendingPathComponent($0)) }),
-              let data = try? Data(contentsOf: directory.appendingPathComponent(required.vocabulary)),
-              let vocabulary = try? JSONSerialization.jsonObject(with: data) else { return false }
+            let required = ModelStorage.parakeetRequiredFiles(version: version),
+            required.bundles.allSatisfy({ containsNonEmptyRegularFile(in: directory.appendingPathComponent($0)) }),
+            let data = try? Data(contentsOf: directory.appendingPathComponent(required.vocabulary)),
+            let vocabulary = try? JSONSerialization.jsonObject(with: data)
+        else { return false }
         return (vocabulary as? [String: Any])?.isEmpty == false || (vocabulary as? [Any])?.isEmpty == false
     }
 
     private nonisolated static func downloadedWhisperVariants(base: URL?, knownVariants: Set<String>) -> Set<String> {
         var variants = Set<String>()
-        guard let base, let enumerator = FileManager.default.enumerator(
-            at: base, includingPropertiesForKeys: nil) else { return variants }
+        guard let base,
+            let enumerator = FileManager.default.enumerator(
+                at: base, includingPropertiesForKeys: nil)
+        else { return variants }
         for case let fileURL as URL in enumerator where fileURL.lastPathComponent == "config.json" {
             if Task.isCancelled { break }
             let modelDirectory = fileURL.deletingLastPathComponent()
@@ -364,19 +372,21 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     private nonisolated static func isCompleteWhisperModel(at directory: URL) -> Bool {
         let configURL = directory.appendingPathComponent("config.json")
         guard hasNonEmptyRegularFile(at: configURL),
-              let configData = try? Data(contentsOf: configURL),
-              (try? JSONSerialization.jsonObject(with: configData)) != nil else {
+            let configData = try? Data(contentsOf: configURL),
+            (try? JSONSerialization.jsonObject(with: configData)) != nil
+        else {
             return false
         }
 
-        let coreMLBundles = (try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ))?.filter { url in
-            let extensionName = url.pathExtension.lowercased()
-            return extensionName == "mlmodelc" || extensionName == "mlpackage"
-        } ?? []
+        let coreMLBundles =
+            (try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ))?.filter { url in
+                let extensionName = url.pathExtension.lowercased()
+                return extensionName == "mlmodelc" || extensionName == "mlpackage"
+            } ?? []
 
         // WhisperKit's standard pipeline requires feature extraction, audio
         // encoding, and text decoding bundles. Requiring three non-empty
@@ -388,18 +398,21 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
     private nonisolated static func hasNonEmptyRegularFile(at url: URL) -> Bool {
         guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              values.isRegularFile == true else {
+            values.isRegularFile == true
+        else {
             return false
         }
         return (values.fileSize ?? 0) > 0
     }
 
     private nonisolated static func containsNonEmptyRegularFile(in directory: URL) -> Bool {
-        guard let enumerator = FileManager.default.enumerator(
-            at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-            options: [.skipsHiddenFiles]
-        ) else {
+        guard
+            let enumerator = FileManager.default.enumerator(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            )
+        else {
             return false
         }
 
@@ -436,8 +449,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
         DispatchQueue.main.async {
             guard self.isCurrentAttempt(modelId: modelId, token: token),
-                  !self.pausedDownloads.contains(modelId),
-                  !self.endingDownloads.contains(modelId) else { return }
+                !self.pausedDownloads.contains(modelId),
+                !self.endingDownloads.contains(modelId)
+            else { return }
             if self.downloadProgress[modelId] == nil {
                 self.downloadProgress[modelId] = 0.01 // Mark start
             }
@@ -494,8 +508,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
         DispatchQueue.main.async {
             guard self.isCurrentAttempt(modelId: modelId, token: token),
-                  !self.pausedDownloads.contains(modelId),
-                  !self.endingDownloads.contains(modelId) else { return }
+                !self.pausedDownloads.contains(modelId),
+                !self.endingDownloads.contains(modelId)
+            else { return }
             self.indeterminateDownloads.insert(modelId)
         }
 
@@ -578,19 +593,20 @@ public final class ModelDownloadService: NSObject, ObservableObject {
             }
             let canonical = ModelStorage.whisperModelDirectory(modelID: normalized.modelID, base: resolvedWhisperBase)
             guard isCompleteWhisperModel(at: canonical),
-                  let workspace = try? ModelStorage.downloadWorkspace(whisperBase: whisperBase) else {
+                let workspace = try? ModelStorage.downloadWorkspace(whisperBase: whisperBase)
+            else {
                 return false
             }
             var tokenizerCandidates: [URL] = [
                 workspace.appendingPathComponent("Tokenizers/\(normalized.modelID)"),
                 canonical
             ]
-#if canImport(WhisperKit)
-            if let variant = whisperVariant(for: normalized.modelID) {
-                let relative = "models/" + ("openai/whisper-" + variant.description)
-                tokenizerCandidates.append(resolvedWhisperBase.appendingPathComponent(relative))
-            }
-#endif
+            #if canImport(WhisperKit)
+                if let variant = whisperVariant(for: normalized.modelID) {
+                    let relative = "models/" + ("openai/whisper-" + variant.description)
+                    tokenizerCandidates.append(resolvedWhisperBase.appendingPathComponent(relative))
+                }
+            #endif
             return tokenizerCandidates.contains { directory in
                 hasNonEmptyRegularFile(at: directory.appendingPathComponent("tokenizer.json"))
             }
@@ -612,24 +628,25 @@ public final class ModelDownloadService: NSObject, ObservableObject {
             try FileManager.default.createDirectory(at: providerRoot, withIntermediateDirectories: true)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: providerRoot.path)
             if Self.isComplete(model, directory: canonical) {
-                let seed = model.engine == .whisperKit
+                let seed =
+                    model.engine == .whisperKit
                     ? ModelStorage.whisperModelDirectory(modelID: model.id, base: providerRoot)
                     : ModelStorage.parakeetDirectory(version: model.parakeetVersion ?? "v3", root: providerRoot)!
                 try FileManager.default.createDirectory(at: seed.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.copyItem(at: canonical, to: seed)
             }
-#if canImport(WhisperKit)
-            if model.engine == .whisperKit, let variant = Self.whisperVariant(for: model.id) {
-                let relative = "models/" + ("openai/whisper-" + variant.description)
-                let legacy = (try whisperBase ?? ModelStorage.whisperKitBase(create: false)).appendingPathComponent(relative)
-                let source = FileManager.default.fileExists(atPath: tokenizerCache.appendingPathComponent("tokenizer.json").path) ? tokenizerCache : legacy
-                if FileManager.default.fileExists(atPath: source.path) {
-                    let target = providerRoot.appendingPathComponent(relative)
-                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try FileManager.default.copyItem(at: source, to: target)
+            #if canImport(WhisperKit)
+                if model.engine == .whisperKit, let variant = Self.whisperVariant(for: model.id) {
+                    let relative = "models/" + ("openai/whisper-" + variant.description)
+                    let legacy = (try whisperBase ?? ModelStorage.whisperKitBase(create: false)).appendingPathComponent(relative)
+                    let source = FileManager.default.fileExists(atPath: tokenizerCache.appendingPathComponent("tokenizer.json").path) ? tokenizerCache : legacy
+                    if FileManager.default.fileExists(atPath: source.path) {
+                        let target = providerRoot.appendingPathComponent(relative)
+                        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try FileManager.default.copyItem(at: source, to: target)
+                    }
                 }
-            }
-#endif
+            #endif
         }.value
         try Task.checkCancellation()
         let downloaded: URL
@@ -638,39 +655,43 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         } else {
             switch model.engine {
             case .whisperKit:
-#if canImport(WhisperKit)
-                let seed = ModelStorage.whisperModelDirectory(modelID: model.id, base: providerRoot)
-                let hasSeed = await Task.detached(priority: .utility) { Self.isCompleteWhisperModel(at: seed) }.value
-                if hasSeed { downloaded = seed }
-                else if let operation = whisperAssetAcquisitionOverride { downloaded = try await operation(model, providerRoot, progress) }
-                else {
-                    downloaded = try await WhisperKit.download(variant: model.id, downloadBase: providerRoot,
-                        progressCallback: { progress($0.fractionCompleted) })
-                }
-                // download:false does not disable tokenizer fallback. Acquire
-                // here, using copied local assets first; any SDK writes remain
-                // in this generation's root, never canonical/read snapshots.
-                guard let variant = Self.whisperVariant(for: model.id) else { throw DownloadServiceError.invalidModel }
-                let tokenizer: any WhisperTokenizer
-                if let operation = whisperTokenizerPreparationOverride {
-                    tokenizer = try await operation(variant, providerRoot, [downloaded])
-                } else {
-                    tokenizer = try await ModelUtilities.loadTokenizer(for: variant, tokenizerFolder: providerRoot,
-                        additionalSearchPaths: [downloaded])
-                }
-                downloadTasks[model.id]?.whisperTokenizer = tokenizer
-#else
-                throw DownloadServiceError.whisperKitUnavailable
-#endif
+                #if canImport(WhisperKit)
+                    let seed = ModelStorage.whisperModelDirectory(modelID: model.id, base: providerRoot)
+                    let hasSeed = await Task.detached(priority: .utility) { Self.isCompleteWhisperModel(at: seed) }.value
+                    if hasSeed {
+                        downloaded = seed
+                    } else if let operation = whisperAssetAcquisitionOverride {
+                        downloaded = try await operation(model, providerRoot, progress)
+                    } else {
+                        downloaded = try await WhisperKit.download(
+                            variant: model.id, downloadBase: providerRoot,
+                            progressCallback: { progress($0.fractionCompleted) })
+                    }
+                    // download:false does not disable tokenizer fallback. Acquire
+                    // here, using copied local assets first; any SDK writes remain
+                    // in this generation's root, never canonical/read snapshots.
+                    guard let variant = Self.whisperVariant(for: model.id) else { throw DownloadServiceError.invalidModel }
+                    let tokenizer: any WhisperTokenizer
+                    if let operation = whisperTokenizerPreparationOverride {
+                        tokenizer = try await operation(variant, providerRoot, [downloaded])
+                    } else {
+                        tokenizer = try await ModelUtilities.loadTokenizer(
+                            for: variant, tokenizerFolder: providerRoot,
+                            additionalSearchPaths: [downloaded])
+                    }
+                    downloadTasks[model.id]?.whisperTokenizer = tokenizer
+                #else
+                    throw DownloadServiceError.whisperKitUnavailable
+                #endif
             case .parakeet:
-#if canImport(FluidAudio)
-                downloaded = ModelStorage.parakeetDirectory(version: model.parakeetVersion ?? "v3", root: providerRoot)!
-                _ = try await AsrModels.downloadAndLoad(
-                    to: downloaded, version: ModelStorage.asrVersion(model.parakeetVersion ?? "v3"),
-                    progressHandler: { update in Self.parakeetFraction(update).map(progress) })
-#else
-                throw DownloadServiceError.fluidAudioUnavailable
-#endif
+                #if canImport(FluidAudio)
+                    downloaded = ModelStorage.parakeetDirectory(version: model.parakeetVersion ?? "v3", root: providerRoot)!
+                    _ = try await AsrModels.downloadAndLoad(
+                        to: downloaded, version: ModelStorage.asrVersion(model.parakeetVersion ?? "v3"),
+                        progressHandler: { update in Self.parakeetFraction(update).map(progress) })
+                #else
+                    throw DownloadServiceError.fluidAudioUnavailable
+                #endif
             }
         }
         try Task.checkCancellation()
@@ -693,21 +714,21 @@ public final class ModelDownloadService: NSObject, ObservableObject {
             }
             try FileManager.default.createDirectory(at: publicationRoot, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: downloaded, to: snapshot)
-#if canImport(WhisperKit)
-            if model.engine == .whisperKit, let variant = Self.whisperVariant(for: model.id) {
-                let hub = providerRoot.appendingPathComponent("models/" + ("openai/whisper-" + variant.description))
-                let source = FileManager.default.fileExists(atPath: hub.appendingPathComponent("tokenizer.json").path) ? hub : downloaded
-                if FileManager.default.fileExists(atPath: source.appendingPathComponent("tokenizer.json").path) {
-                    try FileManager.default.createDirectory(at: tokenizerPublication, withIntermediateDirectories: true)
-                    for name in ["tokenizer.json", "tokenizer_config.json", "config.json", "special_tokens_map.json", "added_tokens.json"] {
-                        let file = source.appendingPathComponent(name)
-                        if FileManager.default.fileExists(atPath: file.path) {
-                            try FileManager.default.copyItem(at: file, to: tokenizerPublication.appendingPathComponent(name))
+            #if canImport(WhisperKit)
+                if model.engine == .whisperKit, let variant = Self.whisperVariant(for: model.id) {
+                    let hub = providerRoot.appendingPathComponent("models/" + ("openai/whisper-" + variant.description))
+                    let source = FileManager.default.fileExists(atPath: hub.appendingPathComponent("tokenizer.json").path) ? hub : downloaded
+                    if FileManager.default.fileExists(atPath: source.appendingPathComponent("tokenizer.json").path) {
+                        try FileManager.default.createDirectory(at: tokenizerPublication, withIntermediateDirectories: true)
+                        for name in ["tokenizer.json", "tokenizer_config.json", "config.json", "special_tokens_map.json", "added_tokens.json"] {
+                            let file = source.appendingPathComponent(name)
+                            if FileManager.default.fileExists(atPath: file.path) {
+                                try FileManager.default.copyItem(at: file, to: tokenizerPublication.appendingPathComponent(name))
+                            }
                         }
                     }
                 }
-            }
-#endif
+            #endif
             guard Self.isComplete(model, directory: snapshot) else { throw DownloadServiceError.invalidModel }
             return Self.isComplete(model, directory: canonical)
         }.value
@@ -721,29 +742,29 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         if FileManager.default.fileExists(atPath: tokenizerPublication.path) {
             try ModelStorage.publishSnapshot(tokenizerPublication, to: tokenizerCache)
         }
-#if canImport(WhisperKit)
-        if let tokenizer = downloadTasks[model.id]?.whisperTokenizer { whisperTokenizers[model.id] = tokenizer }
-#endif
+        #if canImport(WhisperKit)
+            if let tokenizer = downloadTasks[model.id]?.whisperTokenizer { whisperTokenizers[model.id] = tokenizer }
+        #endif
     }
 
-#if canImport(WhisperKit)
-    /// The id may add a date or a size to the variant: "large-v3-v20240930_626MB".
-    nonisolated static func whisperVariant(for modelID: String) -> ModelVariant? {
-        let name = modelID.replacingOccurrences(of: "openai_whisper-", with: "")
-        return ModelVariant.allCases
-            .filter { name == $0.description || name.hasPrefix($0.description + "-") || name.hasPrefix($0.description + "_") }
-            .max { $0.description.count < $1.description.count }
-    }
-#endif
+    #if canImport(WhisperKit)
+        /// The id may add a date or a size to the variant: "large-v3-v20240930_626MB".
+        nonisolated static func whisperVariant(for modelID: String) -> ModelVariant? {
+            let name = modelID.replacingOccurrences(of: "openai_whisper-", with: "")
+            return ModelVariant.allCases
+                .filter { name == $0.description || name.hasPrefix($0.description + "-") || name.hasPrefix($0.description + "_") }
+                .max { $0.description.count < $1.description.count }
+        }
+    #endif
 
-#if canImport(FluidAudio)
-    /// How much of the files arrived; nil while there is nothing to count.
-    nonisolated static func parakeetFraction(_ update: DownloadProgress) -> Double? {
-        // FluidAudio gives the download the first half of its progress.
-        guard case .downloading(_, let files) = update.phase, files > 0 else { return nil }
-        return min(1, update.fractionCompleted * 2)
-    }
-#endif
+    #if canImport(FluidAudio)
+        /// How much of the files arrived; nil while there is nothing to count.
+        nonisolated static func parakeetFraction(_ update: DownloadProgress) -> Double? {
+            // FluidAudio gives the download the first half of its progress.
+            guard case .downloading(_, let files) = update.phase, files > 0 else { return nil }
+            return min(1, update.fractionCompleted * 2)
+        }
+    #endif
 
     /// Automatic engine acquisition uses exactly the UI download coordinator.
     /// Readers receive an owned copy, so deleting canonical files cannot break
@@ -755,17 +776,17 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         if let cached = readSnapshots[modelId]?.value { return cached }
         let canonical = try canonicalDirectory(for: model)
         var ready = await Task.detached(priority: .utility) { Self.isComplete(model, directory: canonical) }.value
-#if canImport(WhisperKit)
-        if ready, model.engine == .whisperKit, stagedDownloadOperation == nil, whisperTokenizers[modelId] == nil {
-            if let cachedTokenizer = try await loadCachedWhisperTokenizer(for: model, canonical: canonical) {
-                try Task.checkCancellation()
-                guard modelRevisions[modelId, default: 0] == revision else { throw CancellationError() }
-                whisperTokenizers[modelId] = cachedTokenizer
-            } else {
-                ready = false
+        #if canImport(WhisperKit)
+            if ready, model.engine == .whisperKit, stagedDownloadOperation == nil, whisperTokenizers[modelId] == nil {
+                if let cachedTokenizer = try await loadCachedWhisperTokenizer(for: model, canonical: canonical) {
+                    try Task.checkCancellation()
+                    guard modelRevisions[modelId, default: 0] == revision else { throw CancellationError() }
+                    whisperTokenizers[modelId] = cachedTokenizer
+                } else {
+                    ready = false
+                }
             }
-        }
-#endif
+        #endif
         try Task.checkCancellation()
         guard modelRevisions[modelId, default: 0] == revision else { throw CancellationError() }
         if !ready {
@@ -784,8 +805,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         guard modelRevisions[modelId, default: 0] == revision, deletionTasks[modelId] == nil else { throw CancellationError() }
         if let cached = readSnapshots[modelId]?.value { return cached }
         let read: (token: UUID, task: Task<ModelReadSnapshot, Error>)
-        if let existing = readCopyTasks[modelId] { read = existing }
-        else {
+        if let existing = readCopyTasks[modelId] {
+            read = existing
+        } else {
             let readers = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
                 .appendingPathComponent("Readers")
             let root = readers.appendingPathComponent("\(sessionPrefix)\(UUID().uuidString)")
@@ -808,8 +830,7 @@ public final class ModelDownloadService: NSObject, ObservableObject {
                 let directory = root.appendingPathComponent(canonical.lastPathComponent)
                 let snapshot = ModelReadSnapshot(directory: directory, ownedRoot: root)
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                if let copy { try copy(canonical, directory) }
-                else { try FileManager.default.copyItem(at: canonical, to: directory) }
+                if let copy { try copy(canonical, directory) } else { try FileManager.default.copyItem(at: canonical, to: directory) }
                 guard Self.isComplete(model, directory: directory) else { throw DownloadServiceError.invalidModel }
                 return snapshot
             }
@@ -821,9 +842,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
             if readCopyTasks[modelId]?.token == read.token { readCopyTasks.removeValue(forKey: modelId) }
             try Task.checkCancellation()
             guard modelRevisions[modelId, default: 0] == revision else { throw CancellationError() }
-#if canImport(WhisperKit)
-            snapshot.whisperTokenizer = whisperTokenizers[modelId]
-#endif
+            #if canImport(WhisperKit)
+                snapshot.whisperTokenizer = whisperTokenizers[modelId]
+            #endif
             readSnapshots[modelId] = WeakSnapshot(snapshot)
             return snapshot
         } catch {
@@ -836,23 +857,26 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     /// needs more than ten seconds. Its copy keeps the same path until the model changes.
     private nonisolated static func lastingReaderName(for model: AppModel, canonical: URL) -> String? {
         guard model.engine == .parakeet,
-              let attributes = try? FileManager.default.attributesOfItem(atPath: canonical.path),
-              let file = attributes[.systemFileNumber] as? Int,
-              let modified = attributes[.modificationDate] as? Date else { return nil }
+            let attributes = try? FileManager.default.attributesOfItem(atPath: canonical.path),
+            let file = attributes[.systemFileNumber] as? Int,
+            let modified = attributes[.modificationDate] as? Date
+        else { return nil }
         return "\(model.id)-\(file)-\(Int(modified.timeIntervalSince1970))"
     }
 
     private func lastingReader(for model: AppModel) -> URL? {
         guard let canonical = try? canonicalDirectory(for: model),
-              let name = Self.lastingReaderName(for: model, canonical: canonical),
-              let workspace = try? ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride) else { return nil }
+            let name = Self.lastingReaderName(for: model, canonical: canonical),
+            let workspace = try? ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
+        else { return nil }
         return workspace.appendingPathComponent("Readers/\(name)")
     }
 
     private func lastingReaderNames() -> Set<String> {
-        Set(catalog.compactMap { model in
-            (try? canonicalDirectory(for: model)).flatMap { Self.lastingReaderName(for: model, canonical: $0) }
-        })
+        Set(
+            catalog.compactMap { model in
+                (try? canonicalDirectory(for: model)).flatMap { Self.lastingReaderName(for: model, canonical: $0) }
+            })
     }
 
     private enum DownloadServiceError: LocalizedError {
@@ -904,7 +928,8 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
     private func updateProgress(modelId: String, token: UUID, fraction: Double) {
         guard isCurrentAttempt(modelId: modelId, token: token),
-              !pausedDownloads.contains(modelId), !endingDownloads.contains(modelId) else { return }
+            !pausedDownloads.contains(modelId), !endingDownloads.contains(modelId)
+        else { return }
         indeterminateDownloads.remove(modelId)
         downloadProgress[modelId] = fraction
     }
@@ -917,14 +942,16 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
     private func completeParakeetDownload(modelId: String, token: UUID) {
         guard isCurrentAttempt(modelId: modelId, token: token),
-              !pausedDownloads.contains(modelId), !endingDownloads.contains(modelId) else { return }
+            !pausedDownloads.contains(modelId), !endingDownloads.contains(modelId)
+        else { return }
         guard finishDownload(modelId: modelId, token: token) else { return }
         refreshDownloadedModels()
     }
 
     private func failDownload(modelId: String, token: UUID, message: String) {
         guard isCurrentAttempt(modelId: modelId, token: token),
-              !pausedDownloads.contains(modelId), !endingDownloads.contains(modelId) else { return }
+            !pausedDownloads.contains(modelId), !endingDownloads.contains(modelId)
+        else { return }
         lastError = message
         finishDownload(modelId: modelId, token: token)
     }
@@ -953,9 +980,10 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     /// drained; resume replaces its UUID generation before starting again.
     public func pauseDownload(modelId: String) {
         guard let attempt = downloadTasks[modelId],
-              !pausedDownloads.contains(modelId),
-              !endingDownloads.contains(modelId),
-              attempt.task != nil else { return }
+            !pausedDownloads.contains(modelId),
+            !endingDownloads.contains(modelId),
+            attempt.task != nil
+        else { return }
 
         pausedDownloads.insert(modelId)
         indeterminateDownloads.remove(modelId)
@@ -967,9 +995,10 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     /// WhisperKit/FluidAudio reuse whatever partial files remain in their cache.
     public func resumeDownload(modelId: String) {
         guard pausedDownloads.contains(modelId),
-              !pendingResumes.contains(modelId),
-              let model = catalog.first(where: { $0.id == modelId }),
-              let attempt = downloadTasks[modelId] else { return }
+            !pendingResumes.contains(modelId),
+            let model = catalog.first(where: { $0.id == modelId }),
+            let attempt = downloadTasks[modelId]
+        else { return }
 
         pendingResumes.insert(modelId)
         let token = attempt.token
@@ -988,8 +1017,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
     private func startResumedDownload(model: AppModel, modelId: String, token: UUID) {
         guard pendingResumes.remove(modelId) != nil,
-              pausedDownloads.contains(modelId),
-              isCurrentAttempt(modelId: modelId, token: token) else { return }
+            pausedDownloads.contains(modelId),
+            isCurrentAttempt(modelId: modelId, token: token)
+        else { return }
 
         downloadTasks.removeValue(forKey: modelId)
         pausedDownloads.remove(modelId)
@@ -1023,7 +1053,8 @@ public final class ModelDownloadService: NSObject, ObservableObject {
 
     private func restartIfQueued(modelId: String) {
         guard deletionTasks[modelId] == nil, !endingDownloads.contains(modelId),
-              queuedStarts.remove(modelId) != nil else { return }
+            queuedStarts.remove(modelId) != nil
+        else { return }
         startDownload(modelId: modelId)
     }
 
@@ -1034,9 +1065,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         snapshot?.discardAfterUse()
         // Without a reader nobody else would remove the copy.
         let unusedReader = snapshot == nil ? lastingReader(for: model) : nil
-#if canImport(WhisperKit)
-        whisperTokenizers.removeValue(forKey: modelId)
-#endif
+        #if canImport(WhisperKit)
+            whisperTokenizers.removeValue(forKey: modelId)
+        #endif
         let readCopy = readCopyTasks[modelId]
         let provider = downloadTasks[modelId]?.task
         cancelDownload(modelId: modelId)
@@ -1053,8 +1084,9 @@ public final class ModelDownloadService: NSObject, ObservableObject {
                 await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: unusedReader) }.value
             }
             do {
-                if let operation { try await operation(modelId) }
-                else {
+                if let operation {
+                    try await operation(modelId)
+                } else {
                     try await Task.detached(priority: .utility) {
                         switch model.engine {
                         case .whisperKit:
@@ -1065,7 +1097,8 @@ public final class ModelDownloadService: NSObject, ObservableObject {
                             if FileManager.default.fileExists(atPath: tokens.path) { try FileManager.default.removeItem(at: tokens) }
                         case .parakeet:
                             if let directory = ModelStorage.parakeetDirectory(version: model.parakeetVersion ?? "v3", root: parakeetBase),
-                               FileManager.default.fileExists(atPath: directory.path) {
+                                FileManager.default.fileExists(atPath: directory.path)
+                            {
                                 try FileManager.default.removeItem(at: directory)
                             }
                         }
@@ -1087,9 +1120,13 @@ public final class ModelDownloadService: NSObject, ObservableObject {
     private nonisolated static func removeWhisperModelFiles(baseDir: URL, modelId: String) throws {
         guard FileManager.default.fileExists(atPath: baseDir.path) else { return }
         var traversalError: Error?
-        guard let enumerator = FileManager.default.enumerator(
-            at: baseDir, includingPropertiesForKeys: nil,
-            errorHandler: { _, error in traversalError = error; return false }) else {
+        guard
+            let enumerator = FileManager.default.enumerator(
+                at: baseDir, includingPropertiesForKeys: nil,
+                errorHandler: { _, error in
+                    traversalError = error; return false
+                })
+        else {
             throw CocoaError(.fileReadUnknown)
         }
         var toRemove: [URL] = []
@@ -1131,86 +1168,88 @@ public final class ModelDownloadService: NSObject, ObservableObject {
         }
     }
 
-#if canImport(WhisperKit)
-    /// Loads a previously cached Whisper tokenizer directly from disk without
-    /// entering `downloadAndPublish()` or duplicating CoreML model bundles into
-    /// `SDKAttempts/`. Returns `nil` when no complete local tokenizer exists.
-    private func loadCachedWhisperTokenizer(for model: AppModel, canonical: URL) async throws -> (any WhisperTokenizer)? {
-        guard let variant = Self.whisperVariant(for: model.id) else { return nil }
-        let workspace = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
-        let tokenizerCache = workspace.appendingPathComponent("Tokenizers/\(model.id)")
-        let whisperBase = modelDownloadBaseOverride
-        let relative = "models/" + ("openai/whisper-" + variant.description)
-        let tempRoot = workspace.appendingPathComponent("Publications/\(sessionPrefix)tok-\(UUID().uuidString)")
-        let tokenizerNames = ["tokenizer.json", "tokenizer_config.json", "config.json", "special_tokens_map.json", "added_tokens.json"]
+    #if canImport(WhisperKit)
+        /// Loads a previously cached Whisper tokenizer directly from disk without
+        /// entering `downloadAndPublish()` or duplicating CoreML model bundles into
+        /// `SDKAttempts/`. Returns `nil` when no complete local tokenizer exists.
+        private func loadCachedWhisperTokenizer(for model: AppModel, canonical: URL) async throws -> (any WhisperTokenizer)? {
+            guard let variant = Self.whisperVariant(for: model.id) else { return nil }
+            let workspace = try ModelStorage.downloadWorkspace(whisperBase: modelDownloadBaseOverride)
+            let tokenizerCache = workspace.appendingPathComponent("Tokenizers/\(model.id)")
+            let whisperBase = modelDownloadBaseOverride
+            let relative = "models/" + ("openai/whisper-" + variant.description)
+            let tempRoot = workspace.appendingPathComponent("Publications/\(sessionPrefix)tok-\(UUID().uuidString)")
+            let tokenizerNames = ["tokenizer.json", "tokenizer_config.json", "config.json", "special_tokens_map.json", "added_tokens.json"]
 
-        let staged: (needsPublish: Bool, stagedDir: URL)? = try await Task.detached(priority: .utility) {
-            let manager = FileManager.default
-            let legacy = try (whisperBase ?? ModelStorage.whisperKitBase(create: false)).appendingPathComponent(relative)
-            let candidates: [(URL, Bool)] = [
-                (tokenizerCache, false),
-                (legacy, true),
-                (canonical, true)
-            ]
-            guard let match = candidates.first(where: {
-                manager.fileExists(atPath: $0.0.appendingPathComponent("tokenizer.json").path)
-            }) else {
-                return nil
-            }
-            let target = tempRoot.appendingPathComponent(relative, isDirectory: true)
-            try manager.createDirectory(at: target, withIntermediateDirectories: true)
-            for name in tokenizerNames {
-                let file = match.0.appendingPathComponent(name)
-                if manager.fileExists(atPath: file.path) {
-                    try manager.copyItem(at: file, to: target.appendingPathComponent(name))
-                }
-            }
-            return (needsPublish: match.1, stagedDir: target)
-        }.value
-
-        guard let staged else { return nil }
-        defer {
-            Task.detached(priority: .utility) {
-                try? FileManager.default.removeItem(at: tempRoot)
-            }
-        }
-
-        let tokenizer: any WhisperTokenizer
-        do {
-            if let operation = whisperTokenizerPreparationOverride {
-                tokenizer = try await operation(variant, tempRoot, [canonical])
-            } else {
-                tokenizer = try await ModelUtilities.loadTokenizer(
-                    for: variant,
-                    tokenizerFolder: tempRoot,
-                    additionalSearchPaths: [canonical]
-                )
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            NuviLog.write("Nuvi: Local Whisper tokenizer reload failed for \(model.id): \(error.localizedDescription)")
-            return nil
-        }
-
-        if staged.needsPublish {
-            try? await Task.detached(priority: .utility) {
+            let staged: (needsPublish: Bool, stagedDir: URL)? = try await Task.detached(priority: .utility) {
                 let manager = FileManager.default
-                let publication = tempRoot.appendingPathComponent("tokenizer-publish", isDirectory: true)
-                try manager.createDirectory(at: publication, withIntermediateDirectories: true)
+                let legacy = try (whisperBase ?? ModelStorage.whisperKitBase(create: false)).appendingPathComponent(relative)
+                let candidates: [(URL, Bool)] = [
+                    (tokenizerCache, false),
+                    (legacy, true),
+                    (canonical, true)
+                ]
+                guard
+                    let match = candidates.first(where: {
+                        manager.fileExists(atPath: $0.0.appendingPathComponent("tokenizer.json").path)
+                    })
+                else {
+                    return nil
+                }
+                let target = tempRoot.appendingPathComponent(relative, isDirectory: true)
+                try manager.createDirectory(at: target, withIntermediateDirectories: true)
                 for name in tokenizerNames {
-                    let file = staged.stagedDir.appendingPathComponent(name)
+                    let file = match.0.appendingPathComponent(name)
                     if manager.fileExists(atPath: file.path) {
-                        try manager.copyItem(at: file, to: publication.appendingPathComponent(name))
+                        try manager.copyItem(at: file, to: target.appendingPathComponent(name))
                     }
                 }
-                try ModelStorage.publishSnapshot(publication, to: tokenizerCache)
+                return (needsPublish: match.1, stagedDir: target)
             }.value
-        }
 
-        return tokenizer
-    }
-#endif
+            guard let staged else { return nil }
+            defer {
+                Task.detached(priority: .utility) {
+                    try? FileManager.default.removeItem(at: tempRoot)
+                }
+            }
+
+            let tokenizer: any WhisperTokenizer
+            do {
+                if let operation = whisperTokenizerPreparationOverride {
+                    tokenizer = try await operation(variant, tempRoot, [canonical])
+                } else {
+                    tokenizer = try await ModelUtilities.loadTokenizer(
+                        for: variant,
+                        tokenizerFolder: tempRoot,
+                        additionalSearchPaths: [canonical]
+                    )
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                NuviLog.write("Nuvi: Local Whisper tokenizer reload failed for \(model.id): \(error.localizedDescription)")
+                return nil
+            }
+
+            if staged.needsPublish {
+                try? await Task.detached(priority: .utility) {
+                    let manager = FileManager.default
+                    let publication = tempRoot.appendingPathComponent("tokenizer-publish", isDirectory: true)
+                    try manager.createDirectory(at: publication, withIntermediateDirectories: true)
+                    for name in tokenizerNames {
+                        let file = staged.stagedDir.appendingPathComponent(name)
+                        if manager.fileExists(atPath: file.path) {
+                            try manager.copyItem(at: file, to: publication.appendingPathComponent(name))
+                        }
+                    }
+                    try ModelStorage.publishSnapshot(publication, to: tokenizerCache)
+                }.value
+            }
+
+            return tokenizer
+        }
+    #endif
 
     /// WhisperKit download/load directory. Delegates to the shared `ModelStorage`
     /// so the engine and this service never look in different places.

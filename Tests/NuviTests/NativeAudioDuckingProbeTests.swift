@@ -58,13 +58,9 @@ final class NativeAudioDuckingProbeTests: XCTestCase {
 
             print("NATIVE_DUCKING_CAPACITY cycle=\(cycle) maximum_frames=\(diagnostics.maximumFramesPerSlice) stopped=confirmed initialized_reuse=true")
             print(
-                "NATIVE_DUCKING_PROBE cycle=\(cycle) setup=ok frames=\(frames) " +
-                "output_device=\(outputAfter?.deviceID as Any) " +
-                "volume_before=\(outputBefore?.volume as Any) " +
-                "volume_after=\(outputAfter?.volume as Any) " +
-                "muted_before=\(outputBefore?.muted as Any) " +
-                "muted_after=\(outputAfter?.muted as Any) " +
-                "physical_attenuation=not_proven"
+                "NATIVE_DUCKING_PROBE cycle=\(cycle) setup=ok frames=\(frames) " + "output_device=\(outputAfter?.deviceID as Any) "
+                    + "volume_before=\(outputBefore?.volume as Any) " + "volume_after=\(outputAfter?.volume as Any) "
+                    + "muted_before=\(outputBefore?.muted as Any) " + "muted_after=\(outputAfter?.muted as Any) " + "physical_attenuation=not_proven"
             )
             XCTAssertGreaterThan(frames, 0, "VPIO cycle \(cycle) started but delivered no microphone frames")
         }

@@ -10,15 +10,18 @@ final class DictationControllerTests: XCTestCase {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
         engine.prepareError = FakeError.prepareFailed
-        let controller = DictationController(audio: audio,
-                                            engine: engine,
-                                            history: HistoryStore(),
-                                            vocabulary: VocabularyStore(),
-                                            modes: ModesStore(),
-                                            textInjector: FakeTextInjector())
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector())
 
         controller.start()
-        await waitUntil { if case .error = controller.state { return true }; return false }
+        await waitUntil {
+            if case .error = controller.state { return true }; return false
+        }
 
         engine.prepareError = nil
         controller.start()
@@ -61,17 +64,17 @@ final class DictationControllerTests: XCTestCase {
         audio.stop()
     }
 
-
     func testMicrophoneInUseShowsSpecificError() async throws {
         let audio = FakeAudioCapture()
         audio.startError = AudioCaptureError.microphoneInUse
         let engine = FakeEngine()
-        let controller = DictationController(audio: audio,
-                                            engine: engine,
-                                            history: HistoryStore(),
-                                            vocabulary: VocabularyStore(),
-                                            modes: ModesStore(),
-                                            textInjector: FakeTextInjector())
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector())
 
         controller.start()
         await waitUntil { controller.state == .error(NuviError.micInUse.display) }
@@ -87,13 +90,14 @@ final class DictationControllerTests: XCTestCase {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
         engine.events = [.final("")]
-        let controller = DictationController(audio: audio,
-                                            engine: engine,
-                                            history: HistoryStore(),
-                                            vocabulary: VocabularyStore(),
-                                            modes: ModesStore(),
-                                            textInjector: FakeTextInjector(),
-                                            audioInput: { .systemAudio })
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            audioInput: { .systemAudio })
 
         controller.start()
         XCTAssertNotNil(controller.playbackName)
@@ -107,13 +111,14 @@ final class DictationControllerTests: XCTestCase {
         let audio = FakeAudioCapture()
         audio.holdPermission = true
         var selected = AudioInputSelection.systemAudio
-        let controller = DictationController(audio: audio,
-                                            engine: FakeEngine(),
-                                            history: HistoryStore(),
-                                            vocabulary: VocabularyStore(),
-                                            modes: ModesStore(),
-                                            textInjector: FakeTextInjector(),
-                                            audioInput: { selected })
+        let controller = DictationController(
+            audio: audio,
+            engine: FakeEngine(),
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector(),
+            audioInput: { selected })
         controller.start()
         await waitUntil { audio.permissionRequestCount == 1 }
         selected = .device(uid: "usb-mic")
@@ -129,10 +134,11 @@ final class DictationControllerTests: XCTestCase {
         _ timer: ListeningTimer, scheduler: ManualCompletionFeedbackScheduler,
         input: AudioInputSelection = .automatic
     ) -> DictationController {
-        DictationController(audio: FakeAudioCapture(), engine: FakeEngine(), history: HistoryStore(),
-                            vocabulary: VocabularyStore(), modes: ModesStore(), textInjector: FakeTextInjector(),
-                            audioInput: { input }, listeningTimer: { timer },
-                            engineConfigurationID: nil, completionScheduler: scheduler)
+        DictationController(
+            audio: FakeAudioCapture(), engine: FakeEngine(), history: HistoryStore(),
+            vocabulary: VocabularyStore(), modes: ModesStore(), textInjector: FakeTextInjector(),
+            audioInput: { input }, listeningTimer: { timer },
+            engineConfigurationID: nil, completionScheduler: scheduler)
     }
 
     func testTheTimeLimitEndsTheDictationAndDeliversIt() async {
@@ -212,9 +218,10 @@ final class DictationControllerTests: XCTestCase {
     private func makeListeningController(
         _ audio: FakeAudioCapture, input: AudioInputSelection = .automatic
     ) async -> DictationController {
-        let controller = DictationController(audio: audio, engine: FakeEngine(), history: HistoryStore(),
-                                             vocabulary: VocabularyStore(), modes: ModesStore(),
-                                             textInjector: FakeTextInjector(), audioInput: { input }, listeningTimer: { .off })
+        let controller = DictationController(
+            audio: audio, engine: FakeEngine(), history: HistoryStore(),
+            vocabulary: VocabularyStore(), modes: ModesStore(),
+            textInjector: FakeTextInjector(), audioInput: { input }, listeningTimer: { .off })
         controller.start()
         await waitUntil { controller.state == .listening }
         return controller
@@ -269,10 +276,11 @@ final class DictationControllerTests: XCTestCase {
 
     func testAutoStopDoesNotTakeASoftVoiceForSilence() async {
         let audio = FakeAudioCapture()
-        let controller = DictationController(audio: audio, engine: FakeEngine(), history: HistoryStore(),
-                                             vocabulary: VocabularyStore(), modes: ModesStore(),
-                                             textInjector: FakeTextInjector(), silenceDetectionEnabled: { true },
-                                             silenceDurationThreshold: { 0.5 }, listeningTimer: { .off })
+        let controller = DictationController(
+            audio: audio, engine: FakeEngine(), history: HistoryStore(),
+            vocabulary: VocabularyStore(), modes: ModesStore(),
+            textInjector: FakeTextInjector(), silenceDetectionEnabled: { true },
+            silenceDurationThreshold: { 0.5 }, listeningTimer: { .off })
         controller.start()
         await waitUntil { controller.state == .listening }
         for level in Array(repeating: Float(0.004), count: 40) + [0.4] { audio.onLevel?(level) }
@@ -287,9 +295,10 @@ final class DictationControllerTests: XCTestCase {
             let audio = FakeAudioCapture()
             let engine = FakeEngine()
             let injector = FakeTextInjector()
-            let controller = DictationController(audio: audio, engine: engine, history: HistoryStore(),
-                                                 vocabulary: VocabularyStore(), modes: ModesStore(),
-                                                 textInjector: injector, listeningTimer: { .off })
+            let controller = DictationController(
+                audio: audio, engine: engine, history: HistoryStore(),
+                vocabulary: VocabularyStore(), modes: ModesStore(),
+                textInjector: injector, listeningTimer: { .off })
             controller.start()
             await waitUntil { controller.state == .listening }
             audio.onInterruption?()
@@ -311,8 +320,9 @@ final class DictationControllerTests: XCTestCase {
             let engine = FakeEngine()
             engine.events = [.final("dictated")]
             let injector = FakeTextInjector(result: result, isPrivate: isPrivate)
-            let controller = DictationController(audio: FakeAudioCapture(), engine: engine, history: history,
-                                                 vocabulary: VocabularyStore(), modes: ModesStore(), textInjector: injector)
+            let controller = DictationController(
+                audio: FakeAudioCapture(), engine: engine, history: history,
+                vocabulary: VocabularyStore(), modes: ModesStore(), textInjector: injector)
             controller.start()
             await waitUntil { !injector.insertedTexts.isEmpty && controller.state != .listening }
             XCTAssertEqual(history.entries.map(\.text), isPrivate ? [] : ["dictated"], "\(result)")
@@ -363,12 +373,13 @@ final class DictationControllerTests: XCTestCase {
         let audio = FakeAudioCapture()
         let engine = FakeEngine()
         engine.events = [.final("")] // listened, but nothing was said
-        let controller = DictationController(audio: audio,
-                                            engine: engine,
-                                            history: HistoryStore(),
-                                            vocabulary: VocabularyStore(),
-                                            modes: ModesStore(),
-                                            textInjector: FakeTextInjector())
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: FakeTextInjector())
 
         controller.start()
         await waitUntil { controller.state == .notice(NuviError.noSpeechDetected.display) }
@@ -378,15 +389,17 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertTrue(NuviError.noSpeechDetected.display.contains("NUVI-T05"))
     }
 
-    func testCancelDoesNotDeliverLateText() async throws {        let audio = FakeAudioCapture()
+    func testCancelDoesNotDeliverLateText() async throws {
+        let audio = FakeAudioCapture()
         let engine = FakeEngine()
         let injector = FakeTextInjector()
-        let controller = DictationController(audio: audio,
-                                            engine: engine,
-                                            history: HistoryStore(),
-                                            vocabulary: VocabularyStore(),
-                                            modes: ModesStore(),
-                                            textInjector: injector)
+        let controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: HistoryStore(),
+            vocabulary: VocabularyStore(),
+            modes: ModesStore(),
+            textInjector: injector)
 
         controller.start()
         await waitUntil { controller.state == .listening }
@@ -698,10 +711,20 @@ final class DictationControllerTests: XCTestCase {
 
     func testStandardPreservesSegmentFinalsAndDeduplicatesCumulativeFinals() async {
         let cases: [(TranscriptionResultScope, [TranscriptionEvent])] = [
-            (.segment, [.partial("First phrase"), .final("First phrase."),
-                        .partial("Second phrase"), .final("Second phrase.")]),
-            (.session, [.final("First phrase."), .partial("First phrase. Second phrase"),
-                        .final("First phrase. Second phrase.")])
+            (
+                .segment,
+                [
+                    .partial("First phrase"), .final("First phrase."),
+                    .partial("Second phrase"), .final("Second phrase.")
+                ]
+            ),
+            (
+                .session,
+                [
+                    .final("First phrase."), .partial("First phrase. Second phrase"),
+                    .final("First phrase. Second phrase.")
+                ]
+            )
         ]
         for (scope, events) in cases {
             let engine = FakeEngine()
@@ -748,8 +771,10 @@ final class DictationControllerTests: XCTestCase {
 
     func testSessionFinalReplacesHypothesesEvenWhenItsOpeningWordsWereCorrected() async {
         let output = await deliveredText(
-            for: [.partial("Hola a todos los presentes"), .partial("el informe está listo"),
-                  .final("Buenas a todos. El informe está listo.")],
+            for: [
+                .partial("Hola a todos los presentes"), .partial("el informe está listo"),
+                .final("Buenas a todos. El informe está listo.")
+            ],
             scope: .session,
             mode: .live
         )
@@ -914,9 +939,10 @@ final class DictationControllerTests: XCTestCase {
             "And so my fellow Americans ask not what your country can do for you"
         )
         XCTAssertEqual(
-            assembler.consume(.final(
-                "And so, my fellow Americans, ask not what your country can do for you."
-            )),
+            assembler.consume(
+                .final(
+                    "And so, my fellow Americans, ask not what your country can do for you."
+                )),
             "And so, my fellow Americans, ask not what your country can do for you."
         )
     }
@@ -1433,9 +1459,11 @@ final class DictationControllerTests: XCTestCase {
 
     private func hasArmedSilenceTimer(_ controller: DictationController) -> Bool {
         // Read the existing private handle without adding production test API.
-        guard let timer = Mirror(reflecting: controller).children.first(where: {
-            $0.label == "silenceStopTask"
-        })?.value else { return false }
+        guard
+            let timer = Mirror(reflecting: controller).children.first(where: {
+                $0.label == "silenceStopTask"
+            })?.value
+        else { return false }
         return !Mirror(reflecting: timer).children.isEmpty
     }
 
@@ -1560,8 +1588,9 @@ final class DictationControllerTests: XCTestCase {
         controller.start()
         await waitUntil { controller.state == .listening }
 
-        XCTAssertEqual(engine.preparedLocales.count, 1,
-                       "First PTT after startup pre-warm must reuse the warmed engine")
+        XCTAssertEqual(
+            engine.preparedLocales.count, 1,
+            "First PTT after startup pre-warm must reuse the warmed engine")
     }
 
     func testStartCoalescesWithInFlightPrewarmWithoutDuplicatePrepare() async {
@@ -1587,8 +1616,9 @@ final class DictationControllerTests: XCTestCase {
         controller.start()
         await waitUntil { controller.state == .preparing && audio.permissionRequestCount == 1 }
         for _ in 0..<20 { await Task.yield() }
-        XCTAssertEqual(engine.preparedLocales.count, 1,
-                       "Starting dictation during pre-warm must coalesce onto the in-flight prepare")
+        XCTAssertEqual(
+            engine.preparedLocales.count, 1,
+            "Starting dictation during pre-warm must coalesce onto the in-flight prepare")
 
         gate.open()
         await waitUntil { controller.state == .listening }

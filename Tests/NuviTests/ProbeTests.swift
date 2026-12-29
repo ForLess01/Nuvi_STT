@@ -54,12 +54,13 @@ final class ProbeTests: XCTestCase {
     }
 
     func testBoundedProbeStreamKeepsOldestBuffersAndCountsDrops() async throws {
-        let format = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 16_000,
-            channels: 1,
-            interleaved: false
-        ))
+        let format = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 16_000,
+                channels: 1,
+                interleaved: false
+            ))
         let (stream, continuation) = Probe.makeBoundedAudioStream(capacity: 2)
         var droppedCount = 0
 
@@ -99,12 +100,13 @@ final class ProbeTests: XCTestCase {
     }
 
     func testBoundedProbeStreamReportsTerminationWithoutCountingItAsDrop() throws {
-        let format = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 16_000,
-            channels: 1,
-            interleaved: false
-        ))
+        let format = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 16_000,
+                channels: 1,
+                interleaved: false
+            ))
         let (_, continuation) = Probe.makeBoundedAudioStream(capacity: 1)
         continuation.finish()
         var droppedCount = 0

@@ -16,9 +16,11 @@ final class AppUpdateServiceTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func response(_ tag: String = "v2.2.1", status: Int = 200,
-                          url: String? = nil, draft: Bool = false, prerelease: Bool = false,
-                          retryAfter: String? = nil) throws -> AppUpdateResponse {
+    private func response(
+        _ tag: String = "v2.2.1", status: Int = 200,
+        url: String? = nil, draft: Bool = false, prerelease: Bool = false,
+        retryAfter: String? = nil
+    ) throws -> AppUpdateResponse {
         let data = try JSONSerialization.data(withJSONObject: [
             "tag_name": tag, "html_url": url ?? "https://github.com/ForLess01/Nuvi_STT/releases/tag/\(tag)",
             "draft": draft, "prerelease": prerelease
@@ -26,11 +28,14 @@ final class AppUpdateServiceTests: XCTestCase {
         return AppUpdateResponse(data: data, status: status, retryAfter: retryAfter)
     }
 
-    private func service(fetch: @escaping AppUpdateService.Fetch,
-                         notify: @escaping AppUpdateService.Notify = { _ in .delivered },
-                         installed: String = "2.2.0") -> AppUpdateService {
-        AppUpdateService(installedVersion: installed, defaults: defaults,
-                         now: { self.now }, fetch: fetch, notify: notify)
+    private func service(
+        fetch: @escaping AppUpdateService.Fetch,
+        notify: @escaping AppUpdateService.Notify = { _ in .delivered },
+        installed: String = "2.2.0"
+    ) -> AppUpdateService {
+        AppUpdateService(
+            installedVersion: installed, defaults: defaults,
+            now: { self.now }, fetch: fetch, notify: notify)
     }
 
     func testNumericStableVersions() {
@@ -44,11 +49,19 @@ final class AppUpdateServiceTests: XCTestCase {
     func testFindsUpdateAndDeduplicatesAfterRestart() async throws {
         var notices = 0
         let reply = try response()
-        let app = service(fetch: { reply }, notify: { _ in notices += 1; return .delivered })
+        let app = service(
+            fetch: { reply },
+            notify: { _ in
+                notices += 1; return .delivered
+            })
         await app.check()
         XCTAssertEqual(app.availableRelease?.version, "2.2.1")
         XCTAssertEqual(notices, 1)
-        let restarted = service(fetch: { reply }, notify: { _ in notices += 1; return .delivered })
+        let restarted = service(
+            fetch: { reply },
+            notify: { _ in
+                notices += 1; return .delivered
+            })
         XCTAssertEqual(restarted.availableRelease?.version, "2.2.1")
         await restarted.check(force: true)
         XCTAssertEqual(notices, 1)
@@ -57,7 +70,11 @@ final class AppUpdateServiceTests: XCTestCase {
     func testEqualOlderAndInvalidInstalledDoNotNotify() async throws {
         var notices = 0
         for installed in ["2.2.1", "2.10.0", "unknown"] {
-            let app = service(fetch: { try self.response() }, notify: { _ in notices += 1; return .delivered }, installed: installed)
+            let app = service(
+                fetch: { try self.response() },
+                notify: { _ in
+                    notices += 1; return .delivered
+                }, installed: installed)
             await app.check(force: true)
             XCTAssertNil(app.availableRelease)
         }
@@ -65,14 +82,16 @@ final class AppUpdateServiceTests: XCTestCase {
     }
 
     func testRejectsUntrustedURLsAndUnstableReleases() async throws {
-        let unsafe = ["http://github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
-                      "https://github.com.evil.test/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
-                      "https://user@github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
-                      "https://github.com/other/repo/releases/tag/v2.2.1",
-                      "https://github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1#evil",
-                      "https://github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1?evil=1",
-                      "https://github.com:443/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
-                      "https://github.com/ForLess01/Nuvi_STT/releases/tag/v9.0.0"]
+        let unsafe = [
+            "http://github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
+            "https://github.com.evil.test/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
+            "https://user@github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
+            "https://github.com/other/repo/releases/tag/v2.2.1",
+            "https://github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1#evil",
+            "https://github.com/ForLess01/Nuvi_STT/releases/tag/v2.2.1?evil=1",
+            "https://github.com:443/ForLess01/Nuvi_STT/releases/tag/v2.2.1",
+            "https://github.com/ForLess01/Nuvi_STT/releases/tag/v9.0.0"
+        ]
         for url in unsafe {
             let app = service(fetch: { try self.response(url: url) })
             await app.check(force: true)
@@ -89,7 +108,9 @@ final class AppUpdateServiceTests: XCTestCase {
     func testAutomaticThrottleSurvivesRestartAndManualCheckRefreshes() async throws {
         var requests = 0
         let reply = try response()
-        let fetch: AppUpdateService.Fetch = { requests += 1; return reply }
+        let fetch: AppUpdateService.Fetch = {
+            requests += 1; return reply
+        }
         await service(fetch: fetch).check()
         let restarted = service(fetch: fetch)
         await restarted.check()
@@ -104,7 +125,11 @@ final class AppUpdateServiceTests: XCTestCase {
     func testOfflineKeepsAvailableReleaseAndNotificationFailureRetries() async throws {
         var attempts = 0
         let reply = try response()
-        let app = service(fetch: { reply }, notify: { _ in attempts += 1; return .failed })
+        let app = service(
+            fetch: { reply },
+            notify: { _ in
+                attempts += 1; return .failed
+            })
         await app.check()
         XCTAssertEqual(app.notificationStatus, .failed)
         await app.check(force: true)
@@ -122,7 +147,11 @@ final class AppUpdateServiceTests: XCTestCase {
         XCTAssertEqual(denied.availableRelease?.version, "2.2.1")
         XCTAssertEqual(denied.notificationStatus, .denied)
         var delivered = 0
-        let granted = service(fetch: { reply }, notify: { _ in delivered += 1; return .delivered })
+        let granted = service(
+            fetch: { reply },
+            notify: { _ in
+                delivered += 1; return .delivered
+            })
         await granted.check(force: true)
         XCTAssertEqual(delivered, 1)
     }
@@ -130,7 +159,9 @@ final class AppUpdateServiceTests: XCTestCase {
     func testRateLimitBackoffAppliesEvenToManualChecksAndPersists() async throws {
         var requests = 0
         let reply = try response(status: 429, retryAfter: "7200")
-        let fetch: AppUpdateService.Fetch = { requests += 1; return reply }
+        let fetch: AppUpdateService.Fetch = {
+            requests += 1; return reply
+        }
         await service(fetch: fetch).check()
         let restarted = service(fetch: fetch)
         await restarted.check(force: true)
@@ -164,7 +195,11 @@ final class AppUpdateServiceTests: XCTestCase {
     func testNewerReleaseNotifiesAgainAndOlderResponseKeepsKnownUpdate() async throws {
         var reply = try response()
         var versions: [String] = []
-        let app = service(fetch: { reply }, notify: { versions.append($0.version); return .delivered })
+        let app = service(
+            fetch: { reply },
+            notify: {
+                versions.append($0.version); return .delivered
+            })
         await app.check()
         reply = try response("v2.3.0")
         await app.check(force: true)
@@ -179,8 +214,10 @@ final class AppUpdateServiceTests: XCTestCase {
         var reply = try response()
         let app = service(fetch: { reply })
         await app.check()
-        for failed in [AppUpdateResponse(data: Data("not json".utf8), status: 200),
-                       try response(status: 500), try response(status: 302)] {
+        for failed in [
+            AppUpdateResponse(data: Data("not json".utf8), status: 200),
+            try response(status: 500), try response(status: 302)
+        ] {
             reply = failed
             await app.check(force: true)
             XCTAssertEqual(app.status, .failed)
@@ -192,7 +229,9 @@ final class AppUpdateServiceTests: XCTestCase {
         for header in ["NaN", "-1", "999999999", "Thu, 01 Jan 2099 00:00:00 GMT"] {
             defaults.removePersistentDomain(forName: suite)
             var requests = 0
-            let app = service(fetch: { requests += 1; return try self.response(status: 403, retryAfter: header) })
+            let app = service(fetch: {
+                requests += 1; return try self.response(status: 403, retryAfter: header)
+            })
             await app.check()
             await app.check(force: true)
             XCTAssertEqual(requests, 1)
@@ -237,39 +276,48 @@ final class AppUpdateServiceTests: XCTestCase {
             "html_url": "https://github.com/ForLess01/Nuvi_STT/releases/tag/v2.3.0",
             "draft": false,
             "prerelease": false,
-            "assets": [[
-                "name": "Nuvi.zip",
-                "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
-                "size": 4_975_253,
-                "digest": "sha256:\(validSHA.uppercased())"
-            ]]
+            "assets": [
+                [
+                    "name": "Nuvi.zip",
+                    "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
+                    "size": 4_975_253,
+                    "digest": "sha256:\(validSHA.uppercased())"
+                ]
+            ]
         ])
         let release = try AppRelease.decode(validPayload)
-        XCTAssertEqual(release.asset?.downloadURL.absoluteString,
-                       "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip")
+        XCTAssertEqual(
+            release.asset?.downloadURL.absoluteString,
+            "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip")
         XCTAssertEqual(release.asset?.sha256, validSHA)
         XCTAssertEqual(release.asset?.size, 4_975_253)
 
         // Untrusted asset URL or invalid digest drops asset while keeping release metadata.
         let badAssets: [[[String: Any]]] = [
-            [[
-                "name": "Nuvi.zip",
-                "browser_download_url": "https://evil.example/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
-                "size": 1000,
-                "digest": "sha256:\(validSHA)"
-            ]],
-            [[
-                "name": "Nuvi.zip",
-                "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
-                "size": 1000,
-                "digest": "sha256:not-hex"
-            ]],
-            [[
-                "name": "Nuvi.zip",
-                "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
-                "size": Int64(200_000_000),
-                "digest": "sha256:\(validSHA)"
-            ]]
+            [
+                [
+                    "name": "Nuvi.zip",
+                    "browser_download_url": "https://evil.example/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
+                    "size": 1000,
+                    "digest": "sha256:\(validSHA)"
+                ]
+            ],
+            [
+                [
+                    "name": "Nuvi.zip",
+                    "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
+                    "size": 1000,
+                    "digest": "sha256:not-hex"
+                ]
+            ],
+            [
+                [
+                    "name": "Nuvi.zip",
+                    "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
+                    "size": Int64(200_000_000),
+                    "digest": "sha256:\(validSHA)"
+                ]
+            ]
         ]
         for assets in badAssets {
             let payload = try JSONSerialization.data(withJSONObject: [
@@ -332,23 +380,71 @@ final class AppUpdateServiceTests: XCTestCase {
             hasArm64Executable: true
         )
 
-        XCTAssertNoThrow(try AppUpdateVerifier.validateCandidate(
-            current: current,
-            candidate: validCandidate,
-            expectedVersion: "2.3.0",
-            installedVersion: "2.2.3"
-        ))
+        XCTAssertNoThrow(
+            try AppUpdateVerifier.validateCandidate(
+                current: current,
+                candidate: validCandidate,
+                expectedVersion: "2.3.0",
+                installedVersion: "2.2.3"
+            ))
 
         let rejectedCandidates: [(String, AppBundleInspection)] = [
-            ("invalid signature", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: false, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("ad-hoc signature", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: true, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("no hardened runtime", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: false, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("wrong team", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "EVILTEAM99", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("not issued by Apple", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: false, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("extra entitlement", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: ["com.apple.security.device.audio-input": true, "com.apple.security.cs.disable-library-validation": true], hasArm64Executable: true)),
-            ("non-arm64", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: false)),
-            ("downgrade", AppBundleInspection(bundleIdentifier: "com.nuvi.app", shortVersion: "2.2.2", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)),
-            ("wrong bundle id", AppBundleInspection(bundleIdentifier: "com.evil.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false, hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true))
+            (
+                "invalid signature",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false,
+                    hasHardenedRuntime: true, strictSignatureValid: false, entitlements: current.entitlements, hasArm64Executable: true)
+            ),
+            (
+                "ad-hoc signature",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: true,
+                    hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)
+            ),
+            (
+                "no hardened runtime",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false,
+                    hasHardenedRuntime: false, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)
+            ),
+            (
+                "wrong team",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "EVILTEAM99", isIssuedByApple: true, isAdHoc: false,
+                    hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)
+            ),
+            (
+                "not issued by Apple",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: false, isAdHoc: false,
+                    hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)
+            ),
+            (
+                "extra entitlement",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false,
+                    hasHardenedRuntime: true, strictSignatureValid: true,
+                    entitlements: ["com.apple.security.device.audio-input": true, "com.apple.security.cs.disable-library-validation": true],
+                    hasArm64Executable: true)
+            ),
+            (
+                "non-arm64",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false,
+                    hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: false)
+            ),
+            (
+                "downgrade",
+                AppBundleInspection(
+                    bundleIdentifier: "com.nuvi.app", shortVersion: "2.2.2", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false,
+                    hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)
+            ),
+            (
+                "wrong bundle id",
+                AppBundleInspection(
+                    bundleIdentifier: "com.evil.app", shortVersion: "2.3.0", teamIdentifier: "A2B56D7U5G", isIssuedByApple: true, isAdHoc: false,
+                    hasHardenedRuntime: true, strictSignatureValid: true, entitlements: current.entitlements, hasArm64Executable: true)
+            )
         ]
         for (label, candidate) in rejectedCandidates {
             XCTAssertThrowsError(
@@ -399,8 +495,9 @@ final class AppUpdateServiceTests: XCTestCase {
         for (age, name) in ["rollback.new111", "rollback.selfupdate.AB12", "rollback.old111", "rollback.backup", "saved-by-hand"].enumerated() {
             let app = backupRoot.appendingPathComponent("\(name)/Nuvi.app", isDirectory: true)
             try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
-            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000 - Double(age))],
-                                                  ofItemAtPath: app.deletingLastPathComponent().path)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_000_000 - Double(age))],
+                ofItemAtPath: app.deletingLastPathComponent().path)
             if name != "rollback.backup" {
                 XCTAssertEqual(setxattr(app.deletingLastPathComponent().path, "com.nuvi.app.rollback", "1", 1, 0, 0), 0)
             }
@@ -552,8 +649,9 @@ final class AppUpdateServiceTests: XCTestCase {
 
         XCTAssertFalse(stageRecorder.terminated)
         let stageDir = try XCTUnwrap(stageRecorder.dir)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: stageDir.path),
-                       "Failed helper launch must clean up destination staging directory")
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: stageDir.path),
+            "Failed helper launch must clean up destination staging directory")
     }
 
     func testServiceInstallFlowHandlesSuccessFailureAndCancellation() async throws {
@@ -563,12 +661,14 @@ final class AppUpdateServiceTests: XCTestCase {
             "html_url": "https://github.com/ForLess01/Nuvi_STT/releases/tag/v2.3.0",
             "draft": false,
             "prerelease": false,
-            "assets": [[
-                "name": "Nuvi.zip",
-                "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
-                "size": 4096,
-                "digest": "sha256:\(sha)"
-            ]]
+            "assets": [
+                [
+                    "name": "Nuvi.zip",
+                    "browser_download_url": "https://github.com/ForLess01/Nuvi_STT/releases/download/v2.3.0/Nuvi.zip",
+                    "size": 4096,
+                    "digest": "sha256:\(sha)"
+                ]
+            ]
         ])
         let reply = AppUpdateResponse(data: data, status: 200)
 

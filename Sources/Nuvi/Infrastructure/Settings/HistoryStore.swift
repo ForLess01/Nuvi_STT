@@ -108,7 +108,8 @@ public final class HistoryStore: ObservableObject {
         let files = [persistenceURL, legacyPersistenceURL].compactMap { $0 }
             .filter { fileManager.value.fileExists(atPath: $0.path) }
         if !files.isEmpty, retryAt != nil || isCleared { return .distantPast }
-        return files
+        return
+            files
             .compactMap { try? fileManager.value.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
             .min()
     }
@@ -219,13 +220,15 @@ public final class HistoryStore: ObservableObject {
     /// marker also prevents a failed unlink from making old entries visible.
     private func migrateIfNeeded() {
         guard let persistenceURL, let stateURL,
-              !fileManager.value.fileExists(atPath: stateURL.path) else { return }
+            !fileManager.value.fileExists(atPath: stateURL.path)
+        else { return }
         do {
             try fileManager.value.createDirectory(
                 at: persistenceURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             if !fileManager.value.fileExists(atPath: persistenceURL.path),
-               let legacyPersistenceURL,
-               fileManager.value.fileExists(atPath: legacyPersistenceURL.path) {
+                let legacyPersistenceURL,
+                fileManager.value.fileExists(atPath: legacyPersistenceURL.path)
+            {
                 let data = try Data(contentsOf: legacyPersistenceURL)
                 _ = try JSONDecoder().decode([HistoryEntry].self, from: data)
                 try Self.writePrivate(data, to: persistenceURL, manager: fileManager.value)
@@ -253,7 +256,8 @@ public final class HistoryStore: ObservableObject {
     /// were deleted or are past the limit, but nobody was asked about them: they go to the Trash.
     private func retireLegacyCopy() {
         guard let legacyPersistenceURL,
-              fileManager.value.fileExists(atPath: legacyPersistenceURL.path) else { return }
+            fileManager.value.fileExists(atPath: legacyPersistenceURL.path)
+        else { return }
         do {
             let known = Set(entries.map(\.id))
             let old = try? JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: legacyPersistenceURL))
@@ -296,8 +300,7 @@ public final class HistoryStore: ObservableObject {
             var failures: [String] = []
             var legacyFailed = false
             if let leftover, leftover != persistenceURL, fileManager.value.fileExists(atPath: leftover.path) {
-                do { try fileManager.value.removeItem(at: leftover) }
-                catch {
+                do { try fileManager.value.removeItem(at: leftover) } catch {
                     legacyFailed = true
                     failures.append(error.localizedDescription)
                 }
@@ -336,8 +339,7 @@ public final class HistoryStore: ObservableObject {
                 try Self.writePrivate(Data("cleared".utf8), to: stateURL, manager: fileManager.value)
             } catch { failures.append(error.localizedDescription) }
             for url in urls where fileManager.value.fileExists(atPath: url.path) {
-                do { try fileManager.value.removeItem(at: url) }
-                catch {
+                do { try fileManager.value.removeItem(at: url) } catch {
                     if url == legacy { legacyFailed = true }
                     failures.append(error.localizedDescription)
                 }

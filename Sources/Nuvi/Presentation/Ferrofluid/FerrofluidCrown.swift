@@ -192,7 +192,8 @@ struct FerrofluidCrown {
             }
             if weight > 0 { wave /= weight }
 
-            let acceleration = omega * omega * (goal - heights[i] + 0.55 * wave)
+            let acceleration =
+                omega * omega * (goal - heights[i] + 0.55 * wave)
                 - 2 * damping * omega * peaks[i].heightVelocity
             peaks[i].heightVelocity += acceleration * dt
             peaks[i].height = min(1.25, max(0, heights[i] + peaks[i].heightVelocity * dt))
@@ -203,16 +204,18 @@ struct FerrofluidCrown {
         dropCooldown -= dt
         let threshold = 7.5 / max(0.4, settings.dropletSensitivity.squareRoot())
         if dropCooldown <= 0, drops.count < Self.maxDrops,
-           let index = peaks.indices.max(by: { peaks[$0].heightVelocity < peaks[$1].heightVelocity }),
-           peaks[index].heightVelocity > threshold, peaks[index].height > 0.55,
-           simd_length(peaks[index].position) > 0.6 {
+            let index = peaks.indices.max(by: { peaks[$0].heightVelocity < peaks[$1].heightVelocity }),
+            peaks[index].heightVelocity > threshold, peaks[index].height > 0.55,
+            simd_length(peaks[index].position) > 0.6
+        {
             let outward = simd_normalize(peaks[index].position)
             let tip = poolRadius + Self.reach(settings) * peaks[index].height
-            drops.append(Drop(
-                position: outward * min(Self.chamberRadius - 0.08, tip),
-                velocity: outward * (0.7 + 0.08 * peaks[index].heightVelocity) + peaks[index].velocity * poolRadius,
-                radius: 0.038 + 0.018 * min(1, peaks[index].height)
-            ))
+            drops.append(
+                Drop(
+                    position: outward * min(Self.chamberRadius - 0.08, tip),
+                    velocity: outward * (0.7 + 0.08 * peaks[index].heightVelocity) + peaks[index].velocity * poolRadius,
+                    radius: 0.038 + 0.018 * min(1, peaks[index].height)
+                ))
             // The thread that breaks springs back.
             peaks[index].heightVelocity *= -0.35
             dropCooldown = 0.16

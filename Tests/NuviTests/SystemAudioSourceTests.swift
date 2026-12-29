@@ -61,8 +61,10 @@ final class SystemAudioSourceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsStore(defaults: defaults)
         XCTAssertEqual(settings.audioInput, .automatic)
-        for input in [AudioInputSelection.device(uid: "usb-mic"), .app(bundleID: "com.spotify.client"), .systemAudio,
-                      .systemDefault, .automatic] {
+        for input in [
+            AudioInputSelection.device(uid: "usb-mic"), .app(bundleID: "com.spotify.client"), .systemAudio,
+            .systemDefault, .automatic
+        ] {
             settings.audioInput = input
             XCTAssertEqual(SettingsStore(defaults: defaults).audioInput, input)
         }
@@ -102,7 +104,9 @@ final class SystemAudioSourceTests: XCTestCase {
     ) -> AudioCaptureService {
         AudioCaptureService(
             backendFactory: factory, inputDeviceOverride: 77,
-            openSystemAudio: { input.opened.append($0); return input }
+            openSystemAudio: {
+                input.opened.append($0); return input
+            }
         )
     }
 }

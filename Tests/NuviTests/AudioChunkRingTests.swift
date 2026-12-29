@@ -83,12 +83,13 @@ final class AudioChunkRingTests: XCTestCase {
     }
 
     func testPublisherCopiesUniqueBuffersAndEmitsLevelOffCallback() async throws {
-        let format = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 16_000,
-            channels: 1,
-            interleaved: false
-        ))
+        let format = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 16_000,
+                channels: 1,
+                interleaved: false
+            ))
         let ring = AudioChunkRing(maxFrames: 4, channelCount: 1, capacity: 2)
         let lifecycle = TestAudioUnitLifecycle()
         let levels = LockedValues<Float>()
@@ -171,12 +172,13 @@ final class AudioChunkRingTests: XCTestCase {
     }
 
     func testBluetoothGainAndLevelComputationStayOnPublisherPath() async throws {
-        let format = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 16_000,
-            channels: 1,
-            interleaved: false
-        ))
+        let format = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 16_000,
+                channels: 1,
+                interleaved: false
+            ))
         let ring = AudioChunkRing(maxFrames: 2, channelCount: 1, capacity: 2)
         let levels = LockedValues<Float>()
         let (stream, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream(

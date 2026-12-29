@@ -20,16 +20,19 @@ public final class HotkeyManager {
     var activeRegistrationCount: Int { registrations.count }
 
     public convenience init(controller: DictationController) {
-        self.init(store: .shared, factory: Self.nativeRegistration,
-                  onToggle: { [weak controller] in controller?.toggle() },
-                  onCycle: { ModesStore.shared.cycle() },
-                  onPress: { [weak controller] in controller?.start() },
-                  onRelease: { [weak controller] in controller?.stop() })
+        self.init(
+            store: .shared, factory: Self.nativeRegistration,
+            onToggle: { [weak controller] in controller?.toggle() },
+            onCycle: { ModesStore.shared.cycle() },
+            onPress: { [weak controller] in controller?.start() },
+            onRelease: { [weak controller] in controller?.stop() })
     }
 
-    init(store: ShortcutsStore, factory: @escaping Factory,
-         onToggle: @escaping () -> Void = {}, onCycle: @escaping () -> Void = {},
-         onPress: @escaping () -> Void = {}, onRelease: @escaping () -> Void = {}) {
+    init(
+        store: ShortcutsStore, factory: @escaping Factory,
+        onToggle: @escaping () -> Void = {}, onCycle: @escaping () -> Void = {},
+        onPress: @escaping () -> Void = {}, onRelease: @escaping () -> Void = {}
+    ) {
         self.store = store
         self.factory = factory
         self.onToggle = onToggle
@@ -72,20 +75,23 @@ public final class HotkeyManager {
         store.reportRegistrationIssue(issue)
     }
 
-    private static func nativeRegistration(id: UInt32, combo: KeyCombo,
-                                           press: @escaping () -> Void,
-                                           release: (() -> Void)?) -> Registration {
+    private static func nativeRegistration(
+        id: UInt32, combo: KeyCombo,
+        press: @escaping () -> Void,
+        release: (() -> Void)?
+    ) -> Registration {
         if combo.isModifierOnly {
             let hotkey = ModifierHotkey(mask: combo.cocoaModifiers, onPress: press, onRelease: release)
             return Registration(register: { hotkey.register() }, unregister: { hotkey.unregister() })
         }
         let hotkey = GlobalHotkey(id: id, onPress: press, onRelease: release)
-        return Registration(register: {
-            let status = hotkey.register(keyCode: combo.keyCode, modifiers: combo.carbonModifiers)
-            if status != noErr {
-                NuviLog.write("Nuvi: failed to register hotkey \(combo.displayString), status=\(status)")
-            }
-            return status == noErr
-        }, unregister: { hotkey.unregister() })
+        return Registration(
+            register: {
+                let status = hotkey.register(keyCode: combo.keyCode, modifiers: combo.carbonModifiers)
+                if status != noErr {
+                    NuviLog.write("Nuvi: failed to register hotkey \(combo.displayString), status=\(status)")
+                }
+                return status == noErr
+            }, unregister: { hotkey.unregister() })
     }
 }

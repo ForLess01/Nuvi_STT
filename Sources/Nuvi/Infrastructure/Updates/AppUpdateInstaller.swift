@@ -141,11 +141,13 @@ enum AppUpdateVerifier {
             throw AppUpdateInstallError.verificationFailed("Candidate is missing hardened runtime.")
         }
         guard current.bundleIdentifier == expectedBundleIdentifier,
-              candidate.bundleIdentifier == expectedBundleIdentifier else {
+            candidate.bundleIdentifier == expectedBundleIdentifier
+        else {
             throw AppUpdateInstallError.verificationFailed("Bundle identifier mismatch.")
         }
         guard let currentTeam = current.teamIdentifier, !currentTeam.isEmpty,
-              let candidateTeam = candidate.teamIdentifier, candidateTeam == currentTeam else {
+            let candidateTeam = candidate.teamIdentifier, candidateTeam == currentTeam
+        else {
             throw AppUpdateInstallError.verificationFailed("Signing team does not match the installed app.")
         }
         guard candidate.isIssuedByApple else {
@@ -158,10 +160,11 @@ enum AppUpdateVerifier {
             throw AppUpdateInstallError.verificationFailed("Candidate executable is not arm64.")
         }
         guard let installedSemver = StableAppVersion(installedVersion),
-              let expectedSemver = StableAppVersion(expectedVersion),
-              let candidateSemver = StableAppVersion(candidate.shortVersion),
-              candidateSemver == expectedSemver,
-              candidateSemver > installedSemver else {
+            let expectedSemver = StableAppVersion(expectedVersion),
+            let candidateSemver = StableAppVersion(candidate.shortVersion),
+            candidateSemver == expectedSemver,
+            candidateSemver > installedSemver
+        else {
             throw AppUpdateInstallError.verificationFailed("Candidate version \(candidate.shortVersion) does not match expected update \(expectedVersion).")
         }
     }
@@ -175,10 +178,11 @@ enum AppUpdateVerifier {
 
         let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard let plistData = try? Data(contentsOf: plistURL),
-              let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
-              let plistBundleID = plist["CFBundleIdentifier"] as? String,
-              let shortVersion = plist["CFBundleShortVersionString"] as? String,
-              let executableName = plist["CFBundleExecutable"] as? String else {
+            let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+            let plistBundleID = plist["CFBundleIdentifier"] as? String,
+            let shortVersion = plist["CFBundleShortVersionString"] as? String,
+            let executableName = plist["CFBundleExecutable"] as? String
+        else {
             throw AppUpdateInstallError.verificationFailed("Could not read Info.plist metadata.")
         }
 
@@ -187,21 +191,24 @@ enum AppUpdateVerifier {
 
         var staticCode: SecStaticCode?
         guard SecStaticCodeCreateWithPath(appURL as CFURL, [], &staticCode) == errSecSuccess,
-              let code = staticCode else {
+            let code = staticCode
+        else {
             throw AppUpdateInstallError.verificationFailed("Could not inspect code signature.")
         }
 
-        let validityFlags = SecCSFlags(rawValue:
-            UInt32(kSecCSCheckAllArchitectures)
-            | UInt32(kSecCSCheckNestedCode)
-            | UInt32(kSecCSStrictValidate)
+        let validityFlags = SecCSFlags(
+            rawValue:
+                UInt32(kSecCSCheckAllArchitectures)
+                | UInt32(kSecCSCheckNestedCode)
+                | UInt32(kSecCSStrictValidate)
         )
         let strictValid = SecStaticCodeCheckValidity(code, validityFlags, nil) == errSecSuccess
 
         var infoCF: CFDictionary?
         let infoFlags = SecCSFlags(rawValue: UInt32(kSecCSSigningInformation))
         guard SecCodeCopySigningInformation(code, infoFlags, &infoCF) == errSecSuccess,
-              let info = infoCF as? [String: Any] else {
+            let info = infoCF as? [String: Any]
+        else {
             throw AppUpdateInstallError.verificationFailed("Could not read signing information.")
         }
 
@@ -243,7 +250,8 @@ enum AppUpdateVerifier {
         let text = "anchor apple generic and identifier \"\(expectedBundleIdentifier)\" and certificate leaf[subject.OU] = \"\(team)\""
         var requirement: SecRequirement?
         guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
-              let requirement else { return false }
+            let requirement
+        else { return false }
         return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
     }
 
@@ -293,12 +301,13 @@ final class AppUpdateArchiveDownloader: NSObject, URLSessionDownloadDelegate, @u
 
     static func isTrustedDownloadRedirect(_ url: URL) -> Bool {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "https",
-              parts.port == nil,
-              parts.user == nil,
-              parts.password == nil,
-              let host = parts.host?.lowercased(),
-              allowedDownloadHosts.contains(host) else {
+            parts.scheme == "https",
+            parts.port == nil,
+            parts.user == nil,
+            parts.password == nil,
+            let host = parts.host?.lowercased(),
+            allowedDownloadHosts.contains(host)
+        else {
             return false
         }
         return true
@@ -460,9 +469,10 @@ final class AppUpdateArchiveDownloader: NSObject, URLSessionDownloadDelegate, @u
             return
         }
         guard let http = task.response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let finalURL = http.url,
-              Self.isTrustedDownloadRedirect(finalURL) else {
+            (200...299).contains(http.statusCode),
+            let finalURL = http.url,
+            Self.isTrustedDownloadRedirect(finalURL)
+        else {
             cont.resume(throwing: AppUpdateInstallError.downloadFailed("Unexpected server response."))
             return
         }
@@ -473,21 +483,23 @@ final class AppUpdateArchiveDownloader: NSObject, URLSessionDownloadDelegate, @u
 /// Orchestrates in-app self-updates with strict fail-closed verification,
 /// rollback backup creation, and a detached atomic swap-and-relaunch helper.
 struct AppUpdateInstaller: Sendable {
-    typealias DownloadOperation = @Sendable (
-        _ asset: AppRelease.Asset,
-        _ destination: URL,
-        _ onProgress: @escaping @Sendable (Double) -> Void
-    ) async throws -> Void
+    typealias DownloadOperation =
+        @Sendable (
+            _ asset: AppRelease.Asset,
+            _ destination: URL,
+            _ onProgress: @escaping @Sendable (Double) -> Void
+        ) async throws -> Void
     typealias ExtractOperation = @Sendable (_ archive: URL, _ destinationDir: URL) throws -> Void
     typealias CopyOperation = @Sendable (_ source: URL, _ destination: URL) throws -> Void
     typealias InspectOperation = @Sendable (_ appURL: URL) throws -> AppBundleInspection
-    typealias SpawnHelperOperation = @Sendable (
-        _ currentPID: Int32,
-        _ targetApp: URL,
-        _ stagedApp: URL,
-        _ stageDir: URL,
-        _ rollbackApp: URL
-    ) throws -> Void
+    typealias SpawnHelperOperation =
+        @Sendable (
+            _ currentPID: Int32,
+            _ targetApp: URL,
+            _ stagedApp: URL,
+            _ stageDir: URL,
+            _ rollbackApp: URL
+        ) throws -> Void
     typealias TerminateOperation = @MainActor @Sendable () -> Void
 
     let currentAppURL: @Sendable () -> URL
@@ -504,7 +516,8 @@ struct AppUpdateInstaller: Sendable {
         AppUpdateInstaller(
             currentAppURL: { Bundle.main.bundleURL },
             backupRootURL: {
-                let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                let appSupport =
+                    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
                 return appSupport.appendingPathComponent("Nuvi/Install Backups", isDirectory: true)
             },
@@ -645,11 +658,12 @@ struct AppUpdateInstaller: Sendable {
         let folders = (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys))) ?? []
         let backups = folders.compactMap { folder -> (url: URL, date: Date)? in
             guard folder.lastPathComponent != newest.lastPathComponent,
-                  folder.lastPathComponent.hasPrefix("rollback."),
-                  getxattr(folder.path, rollbackMark, nil, 0, 0, XATTR_NOFOLLOW) > 0,
-                  let values = try? folder.resourceValues(forKeys: keys),
-                  values.isDirectory == true, values.isSymbolicLink != true,
-                  (try? manager.contentsOfDirectory(atPath: folder.path)) == ["Nuvi.app"] else { return nil }
+                folder.lastPathComponent.hasPrefix("rollback."),
+                getxattr(folder.path, rollbackMark, nil, 0, 0, XATTR_NOFOLLOW) > 0,
+                let values = try? folder.resourceValues(forKeys: keys),
+                values.isDirectory == true, values.isSymbolicLink != true,
+                (try? manager.contentsOfDirectory(atPath: folder.path)) == ["Nuvi.app"]
+            else { return nil }
             return (folder, values.contentModificationDate ?? .distantFuture)
         }
         for backup in backups.sorted(by: { $0.date > $1.date }).dropFirst(2) {
@@ -694,33 +708,33 @@ struct AppUpdateInstaller: Sendable {
         rollbackApp: URL
     ) throws {
         let script = """
-        set -eu
-        OLD_PID="$1"
-        TARGET_APP="$2"
-        STAGED_APP="$3"
-        STAGE_DIR="$4"
-        ROLLBACK_APP="$5"
-        PREVIOUS_APP="$STAGE_DIR/previous-Nuvi.app"
+            set -eu
+            OLD_PID="$1"
+            TARGET_APP="$2"
+            STAGED_APP="$3"
+            STAGE_DIR="$4"
+            ROLLBACK_APP="$5"
+            PREVIOUS_APP="$STAGE_DIR/previous-Nuvi.app"
 
-        i=0
-        while kill -0 "$OLD_PID" 2>/dev/null; do
-          i=$((i + 1))
-          if [ "$i" -ge 150 ]; then
+            i=0
+            while kill -0 "$OLD_PID" 2>/dev/null; do
+              i=$((i + 1))
+              if [ "$i" -ge 150 ]; then
+                rm -rf "$STAGE_DIR"
+                exit 1
+              fi
+              sleep 0.1
+            done
+
+            mv "$TARGET_APP" "$PREVIOUS_APP"
+            if ! mv "$STAGED_APP" "$TARGET_APP"; then
+              mv "$PREVIOUS_APP" "$TARGET_APP" 2>/dev/null || true
+              exit 1
+            fi
+
             rm -rf "$STAGE_DIR"
-            exit 1
-          fi
-          sleep 0.1
-        done
-
-        mv "$TARGET_APP" "$PREVIOUS_APP"
-        if ! mv "$STAGED_APP" "$TARGET_APP"; then
-          mv "$PREVIOUS_APP" "$TARGET_APP" 2>/dev/null || true
-          exit 1
-        fi
-
-        rm -rf "$STAGE_DIR"
-        /usr/bin/open -n "$TARGET_APP" >/dev/null 2>&1 || /usr/bin/open "$TARGET_APP" >/dev/null 2>&1 || true
-        """
+            /usr/bin/open -n "$TARGET_APP" >/dev/null 2>&1 || /usr/bin/open "$TARGET_APP" >/dev/null 2>&1 || true
+            """
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")

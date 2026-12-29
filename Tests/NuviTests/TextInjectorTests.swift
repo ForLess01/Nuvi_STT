@@ -58,9 +58,10 @@ final class TextInjectorTests: XCTestCase {
         pasteboard.clearContents()
         pasteboard.setString("original", forType: .string)
         for text in ["first", "second"] {
-            XCTAssertTrue(TextInjector.pasteViaClipboard(
-                text, restoreClipboard: true, pasteboard: pasteboard, sendPaste: { true }
-            ))
+            XCTAssertTrue(
+                TextInjector.pasteViaClipboard(
+                    text, restoreClipboard: true, pasteboard: pasteboard, sendPaste: { true }
+                ))
         }
         // A slow app may read the clipboard well after the shortcut.
         try await Task.sleep(for: .milliseconds(500))
@@ -353,9 +354,10 @@ final class TextInjectorTests: XCTestCase {
         XCTAssertFalse(confirms("Hi there"), "Something else arrived")
         XCTAssertFalse(confirms("yes!", before: "yes", inserted: "yes"), "It was already there")
         XCTAssertTrue(confirms("yes, yes", before: "yes", inserted: "yes"))
-        XCTAssertTrue(TextInjector.confirmsInsertion(
-            "say hello now", before: "say hello now", inserted: "hello", expected: "say hello now", metadata: plain
-        ), "Dictating what is selected leaves the field as it was")
+        XCTAssertTrue(
+            TextInjector.confirmsInsertion(
+                "say hello now", before: "say hello now", inserted: "hello", expected: "say hello now", metadata: plain
+            ), "Dictating what is selected leaves the field as it was")
     }
 
     func testWordsOfAMirroredPlaceholderAreNotTheInsertedText() {
@@ -364,9 +366,10 @@ final class TextInjectorTests: XCTestCase {
             descriptionGhostTexts: ["Escribe una nota"]
         )
         for (shown, dictated) in [("How can I help you today?", "help"), ("Escribe una nota", "No")] {
-            XCTAssertFalse(TextInjector.confirmsInsertion(
-                shown, before: "", inserted: dictated, expected: dictated, metadata: empty
-            ), dictated)
+            XCTAssertFalse(
+                TextInjector.confirmsInsertion(
+                    shown, before: "", inserted: dictated, expected: dictated, metadata: empty
+                ), dictated)
         }
     }
 
@@ -374,19 +377,23 @@ final class TextInjectorTests: XCTestCase {
     func testAPartlyReadablePasswordFieldIsStillSecure() {
         let secure = TextInjector.AXStringAttributeRead.value("AXSecureTextField")
         let field = TextInjector.AXStringAttributeRead.value("AXTextField")
-        XCTAssertEqual(TextInjector.classifyTargetSecurity(
-            focusedRole: .unreadable, focusedSubrole: secure, editableRole: nil, editableSubrole: nil), .secure)
-        XCTAssertEqual(TextInjector.classifyTargetSecurity(
-            focusedRole: field, focusedSubrole: secure, editableRole: field, editableSubrole: .unreadable), .secure)
-        XCTAssertEqual(TextInjector.classifyTargetSecurity(
-            focusedRole: field, focusedSubrole: .unreadable, editableRole: .unreadable, editableSubrole: secure), .secure)
+        XCTAssertEqual(
+            TextInjector.classifyTargetSecurity(
+                focusedRole: .unreadable, focusedSubrole: secure, editableRole: nil, editableSubrole: nil), .secure)
+        XCTAssertEqual(
+            TextInjector.classifyTargetSecurity(
+                focusedRole: field, focusedSubrole: secure, editableRole: field, editableSubrole: .unreadable), .secure)
+        XCTAssertEqual(
+            TextInjector.classifyTargetSecurity(
+                focusedRole: field, focusedSubrole: .unreadable, editableRole: .unreadable, editableSubrole: secure), .secure)
     }
 
     func testATemporaryPasteIsMarkedForClipboardManagers() {
         let pasteboard = NSPasteboard(name: .init("NuviTests.TextInjector.\(UUID().uuidString)"))
-        XCTAssertTrue(TextInjector.pasteViaClipboard(
-            "dictated", restoreClipboard: true, pasteboard: pasteboard, sendPaste: { true }
-        ))
+        XCTAssertTrue(
+            TextInjector.pasteViaClipboard(
+                "dictated", restoreClipboard: true, pasteboard: pasteboard, sendPaste: { true }
+            ))
         XCTAssertTrue(pasteboard.types?.contains(.init("org.nspasteboard.TransientType")) == true)
     }
 

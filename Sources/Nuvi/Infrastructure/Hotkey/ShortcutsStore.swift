@@ -38,7 +38,8 @@ public final class ShortcutsStore: ObservableObject {
         var saved: [Action: KeyCombo] = [:]
         for action in Action.allCases {
             guard let data = defaults.data(forKey: Self.key(for: action)),
-                  let combo = try? JSONDecoder().decode(KeyCombo.self, from: data) else { continue }
+                let combo = try? JSONDecoder().decode(KeyCombo.self, from: data)
+            else { continue }
             if combo.canBeRegistered { saved[action] = combo } else { ignored.insert(action) }
         }
         storedToggle = saved[.toggle] ?? .toggleDefault
@@ -77,9 +78,12 @@ public final class ShortcutsStore: ObservableObject {
     public func update(_ action: Action, to combo: KeyCombo?) -> Bool {
         guard combo != nil || action == .pushToTalk else { return false }
         let cancelShortcut = KeyCombo(keyCode: 53, cocoaModifiers: [], keyLabel: "esc")
-        if let combo, Self.conflicts(combo, cancelShortcut) || Action.allCases.contains(where: {
-            $0 != action && self.combo(for: $0).map { Self.conflicts(combo, $0) } == true
-        }) {
+        if let combo,
+            Self.conflicts(combo, cancelShortcut)
+                || Action.allCases.contains(where: {
+                    $0 != action && self.combo(for: $0).map { Self.conflicts(combo, $0) } == true
+                })
+        {
             issue = .conflict
             return false
         }

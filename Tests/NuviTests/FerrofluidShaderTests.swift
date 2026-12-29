@@ -47,16 +47,18 @@ final class FerrofluidShaderTests: XCTestCase {
             [RGBColor.nuviLavender.r, RGBColor.nuviLavender.g, RGBColor.nuviLavender.b]
         ]
         for preset in FerrofluidSettings.presets {
-            XCTAssertTrue(approved.contains([
-                preset.settings.fluidColor.r,
-                preset.settings.fluidColor.g,
-                preset.settings.fluidColor.b
-            ]))
-            XCTAssertTrue(approved.contains([
-                preset.settings.backgroundColor.r,
-                preset.settings.backgroundColor.g,
-                preset.settings.backgroundColor.b
-            ]))
+            XCTAssertTrue(
+                approved.contains([
+                    preset.settings.fluidColor.r,
+                    preset.settings.fluidColor.g,
+                    preset.settings.fluidColor.b
+                ]))
+            XCTAssertTrue(
+                approved.contains([
+                    preset.settings.backgroundColor.r,
+                    preset.settings.backgroundColor.g,
+                    preset.settings.backgroundColor.b
+                ]))
         }
     }
 }

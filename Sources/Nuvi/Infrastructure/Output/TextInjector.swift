@@ -4,8 +4,8 @@ import Carbon.HIToolbox
 
 /// Outcome of trying to place transcribed text.
 public enum InjectionResult: Sendable {
-    case inserted                // inserted into the focused text field/editor
-    case clipboardOnly(String)   // left on the clipboard, with a reason
+    case inserted // inserted into the focused text field/editor
+    case clipboardOnly(String) // left on the clipboard, with a reason
     case manualFallback(InsertionFailure) // the user has to act
 }
 
@@ -171,17 +171,20 @@ public enum TextInjector {
         guard let editable = editableElement(startingAt: element) else { return nil }
         var targetProcessIdentifier: pid_t = 0
         guard AXUIElementGetPid(editable, &targetProcessIdentifier) == .success,
-              targetProcessIdentifier > 0 else { return nil }
+            targetProcessIdentifier > 0
+        else { return nil }
         let focusedRole = stringAttributeRead(element, kAXRoleAttribute as String)
         let focusedSubrole = stringAttributeRead(element, kAXSubroleAttribute as String)
         let editableRole = stringAttributeRead(editable, kAXRoleAttribute as String)
         let editableSubrole = stringAttributeRead(editable, kAXSubroleAttribute as String)
-        guard classifyTargetSecurity(
-            focusedRole: focusedRole,
-            focusedSubrole: focusedSubrole,
-            editableRole: editableRole,
-            editableSubrole: editableSubrole
-        ) == .nonSecure else { return nil }
+        guard
+            classifyTargetSecurity(
+                focusedRole: focusedRole,
+                focusedSubrole: focusedSubrole,
+                editableRole: editableRole,
+                editableSubrole: editableSubrole
+            ) == .nonSecure
+        else { return nil }
 
         return LiveSession(
             processIdentifier: targetProcessIdentifier,
@@ -197,8 +200,10 @@ public enum TextInjector {
     }
 
     @MainActor
-    fileprivate static func reviseLiveSession(_ session: LiveSession, with text: String,
-                                          removingCancelledText: Bool = false) async -> Bool {
+    fileprivate static func reviseLiveSession(
+        _ session: LiveSession, with text: String,
+        removingCancelledText: Bool = false
+    ) async -> Bool {
         func valid() -> Bool {
             !Task.isCancelled && (session.isValid || removingCancelledText) && liveTargetIsStillFocused(session)
         }
@@ -206,8 +211,7 @@ public enum TextInjector {
         // Capture only after acquiring the output queue: a previous session's
         // queued rollback may still own the temporary clipboard at begin().
         if !session.hasCapturedClipboard {
-            if let hooks = session.hooks { hooks.capture?() }
-            else { session.clipboardSnapshot = originalClipboard(of: .general) }
+            if let hooks = session.hooks { hooks.capture?() } else { session.clipboardSnapshot = originalClipboard(of: .general) }
             session.hasCapturedClipboard = true
         }
         let revision = liveRevision(from: session.text, to: text)
@@ -222,8 +226,10 @@ public enum TextInjector {
             guard await livePause(session, nanoseconds: 20_000_000, valid: valid) else { return false }
         }
         if !revision.suffix.isEmpty {
-            guard valid(), session.hooks?.paste(revision.suffix)
-                ?? pasteViaClipboard(revision.suffix, restoreClipboard: false) else { return false }
+            guard valid(),
+                session.hooks?.paste(revision.suffix)
+                    ?? pasteViaClipboard(revision.suffix, restoreClipboard: false)
+            else { return false }
             session.lastClipboardWrite = revision.suffix
             if session.hooks == nil { session.lastClipboardChangeCount = NSPasteboard.general.changeCount }
             session.text += revision.suffix
@@ -234,18 +240,23 @@ public enum TextInjector {
     }
 
     @MainActor
-    private static func livePause(_ session: LiveSession, nanoseconds: UInt64,
-                                  valid: () -> Bool) async -> Bool {
-        await waitForTarget(nanoseconds: nanoseconds, valid: valid, sleep: session.hooks?.sleep ?? { nanos in
-            try await Task.sleep(nanoseconds: nanos)
-        })
+    private static func livePause(
+        _ session: LiveSession, nanoseconds: UInt64,
+        valid: () -> Bool
+    ) async -> Bool {
+        await waitForTarget(
+            nanoseconds: nanoseconds, valid: valid,
+            sleep: session.hooks?.sleep ?? { nanos in
+                try await Task.sleep(nanoseconds: nanos)
+            })
     }
 
     @MainActor
-    static func waitForTarget(nanoseconds: UInt64, valid: () -> Bool,
-                              sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }) async -> Bool {
-        do { try await sleep(nanoseconds) }
-        catch { return false }
+    static func waitForTarget(
+        nanoseconds: UInt64, valid: () -> Bool,
+        sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) async -> Bool {
+        do { try await sleep(nanoseconds) } catch { return false }
         return !Task.isCancelled && valid()
     }
 
@@ -264,8 +275,9 @@ public enum TextInjector {
         let newCharacters = Array(next)
         var commonCount = 0
         while commonCount < oldCharacters.count,
-              commonCount < newCharacters.count,
-              oldCharacters[commonCount] == newCharacters[commonCount] {
+            commonCount < newCharacters.count,
+            oldCharacters[commonCount] == newCharacters[commonCount]
+        {
             commonCount += 1
         }
         return LiveRevision(
@@ -296,19 +308,21 @@ public enum TextInjector {
             return report(.manualFallback(.accessibilityMissing), .unknown)
         }
         guard let (original, initialSecurity) = await recognizedFocus(in: process) else {
-            return report((try? await TextInsertionQueue.shared.run { copyUnrecognized(text) })
-                ?? .manualFallback(.targetChanged), .unknown)
+            return report(
+                (try? await TextInsertionQueue.shared.run { copyUnrecognized(text) })
+                    ?? .manualFallback(.targetChanged), .unknown)
         }
         let valid = {
             !Task.isCancelled && NSWorkspace.shared.frontmostApplication?.processIdentifier == process
                 && focusedElement().map { CFEqual($0, original) && securityOfFocusedTarget($0) == initialSecurity } == true
         }
-        return report((try? await TextInsertionQueue.shared.run {
-            guard valid() else { return .manualFallback(.targetChanged) }
-            return await insertUnserialized(
-                text, restoreClipboard: restoreClipboard, wasSecure: initialSecurity == .secure, valid: valid
-            )
-        }) ?? .manualFallback(.targetChanged), initialSecurity)
+        return report(
+            (try? await TextInsertionQueue.shared.run {
+                guard valid() else { return .manualFallback(.targetChanged) }
+                return await insertUnserialized(
+                    text, restoreClipboard: restoreClipboard, wasSecure: initialSecurity == .secure, valid: valid
+                )
+            }) ?? .manualFallback(.targetChanged), initialSecurity)
     }
 
     /// macOS turns on secure input while a password field has the keyboard.
@@ -319,15 +333,18 @@ public enum TextInjector {
     @MainActor
     private static func securityOfFocusedTarget(_ element: AXUIElement) -> TargetSecurityClassification {
         let editable = editableElement(startingAt: element)
-        return classifyTargetSecurity(focusedRole: stringAttributeRead(element, kAXRoleAttribute as String),
+        return classifyTargetSecurity(
+            focusedRole: stringAttributeRead(element, kAXRoleAttribute as String),
             focusedSubrole: stringAttributeRead(element, kAXSubroleAttribute as String),
             editableRole: editable.map { stringAttributeRead($0, kAXRoleAttribute as String) },
             editableSubrole: editable.map { stringAttributeRead($0, kAXSubroleAttribute as String) })
     }
 
     @MainActor
-    private static func insertUnserialized(_ text: String, restoreClipboard: Bool, wasSecure: Bool,
-                                           valid: () -> Bool) async -> InjectionResult {
+    private static func insertUnserialized(
+        _ text: String, restoreClipboard: Bool, wasSecure: Bool,
+        valid: () -> Bool
+    ) async -> InjectionResult {
         let trusted = AXIsProcessTrusted()
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
         NuviLog.write("Nuvi/inject: trusted=\(trusted), frontmost=\(frontmost), characters=\(text.count)")
@@ -343,12 +360,14 @@ public enum TextInjector {
         }
 
         let element = focusedElement()
-        let focusedRoleRead = element.map {
-            stringAttributeRead($0, kAXRoleAttribute as String)
-        } ?? .unreadable
-        let focusedSubroleRead = element.map {
-            stringAttributeRead($0, kAXSubroleAttribute as String)
-        } ?? .unreadable
+        let focusedRoleRead =
+            element.map {
+                stringAttributeRead($0, kAXRoleAttribute as String)
+            } ?? .unreadable
+        let focusedSubroleRead =
+            element.map {
+                stringAttributeRead($0, kAXSubroleAttribute as String)
+            } ?? .unreadable
         let role = focusedRoleRead.stringValue ?? "?"
         let subrole = focusedSubroleRead.stringValue ?? "?"
         let editable = element.flatMap(editableElement(startingAt:))
@@ -489,8 +508,9 @@ public enum TextInjector {
         let system = AXUIElementCreateSystemWide()
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let raw = focused,
-              CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+            let raw = focused,
+            CFGetTypeID(raw) == AXUIElementGetTypeID()
+        else { return nil }
         return (raw as! AXUIElement)
     }
 
@@ -554,15 +574,17 @@ public enum TextInjector {
     fileprivate static func liveTargetIsStillFocused(_ session: LiveSession) -> Bool {
         if let hooks = session.hooks { return hooks.validate() }
         guard let original = session.editableElement,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == session.processIdentifier,
-              let current = focusedElement(),
-              let currentEditable = editableElement(startingAt: current) else { return false }
-        return CFEqual(currentEditable, original) && classifyTargetSecurity(
-            focusedRole: stringAttributeRead(current, kAXRoleAttribute as String),
-            focusedSubrole: stringAttributeRead(current, kAXSubroleAttribute as String),
-            editableRole: stringAttributeRead(currentEditable, kAXRoleAttribute as String),
-            editableSubrole: stringAttributeRead(currentEditable, kAXSubroleAttribute as String)
-        ) == .nonSecure
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == session.processIdentifier,
+            let current = focusedElement(),
+            let currentEditable = editableElement(startingAt: current)
+        else { return false }
+        return CFEqual(currentEditable, original)
+            && classifyTargetSecurity(
+                focusedRole: stringAttributeRead(current, kAXRoleAttribute as String),
+                focusedSubrole: stringAttributeRead(current, kAXSubroleAttribute as String),
+                editableRole: stringAttributeRead(currentEditable, kAXRoleAttribute as String),
+                editableSubrole: stringAttributeRead(currentEditable, kAXSubroleAttribute as String)
+            ) == .nonSecure
     }
 
     @MainActor
@@ -570,10 +592,12 @@ public enum TextInjector {
         if let hooks = session.hooks { return hooks.readback(text) }
         guard !text.isEmpty else { return true }
         guard let element = session.editableElement else { return nil }
-        guard case .value(let rawValue) = stringAttributeRead(
-            element,
-            kAXValueAttribute as String
-        ) else { return nil }
+        guard
+            case .value(let rawValue) = stringAttributeRead(
+                element,
+                kAXValueAttribute as String
+            )
+        else { return nil }
         let metadata = editorTextMetadata(startingAt: element)
         let value = sanitizedEditableValue(
             rawValue,
@@ -588,7 +612,8 @@ public enum TextInjector {
     static func restoreLiveClipboard(_ session: LiveSession) {
         if let hooks = session.hooks { hooks.restore(); return }
         guard let expected = session.lastClipboardWrite,
-              NSPasteboard.general.changeCount == session.lastClipboardChangeCount else { return }
+            NSPasteboard.general.changeCount == session.lastClipboardChangeCount
+        else { return }
         session.clipboardSnapshot?.restore(to: .general, ifCurrentStringIs: expected)
         session.lastClipboardWrite = nil
     }
@@ -609,8 +634,9 @@ public enum TextInjector {
     private static func parent(of element: AXUIElement) -> AXUIElement? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &ref) == .success,
-              let raw = ref,
-              CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+            let raw = ref,
+            CFGetTypeID(raw) == AXUIElementGetTypeID()
+        else { return nil }
         return (raw as! AXUIElement)
     }
 
@@ -622,7 +648,8 @@ public enum TextInjector {
         guard valid() else { return .interrupted }
         var settable: DarwinBoolean = false
         guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
-              settable.boolValue else {
+            settable.boolValue
+        else {
             return .unavailable
         }
 
@@ -660,8 +687,8 @@ public enum TextInjector {
             NuviLog.write("Nuvi/inject: the field refused the text (AXError \(status.rawValue))")
             // A refusal that left the field alone; a timeout may still be applied later.
             guard status != .cannotComplete,
-                  await waitForTarget(nanoseconds: 100_000_000, valid: valid),
-                  stringAttributeRead(element, kAXValueAttribute as String) == .value(rawBefore)
+                await waitForTarget(nanoseconds: 100_000_000, valid: valid),
+                stringAttributeRead(element, kAXValueAttribute as String) == .value(rawBefore)
             else { return .attemptedUnverified }
             return .unavailable
         }
@@ -671,7 +698,9 @@ public enum TextInjector {
             if confirmsInsertion(
                 rawAfter, before: before, inserted: inserted, expected: expected,
                 metadata: editorTextMetadata(startingAt: element)
-            ) { return .verified }
+            ) {
+                return .verified
+            }
         }
         return .attemptedUnverified
     }
@@ -691,7 +720,8 @@ public enum TextInjector {
         guard valid() else { return .interrupted }
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success,
-              settable.boolValue else {
+            settable.boolValue
+        else {
             return .unavailable
         }
 
@@ -831,8 +861,9 @@ public enum TextInjector {
         // proves there are zero actual characters. Identical real user text is
         // therefore preserved.
         if committedCharacterCount == 0,
-           let semanticPlaceholder,
-           trimmed == semanticPlaceholder.trimmingCharacters(in: .whitespacesAndNewlines) {
+            let semanticPlaceholder,
+            trimmed == semanticPlaceholder.trimmingCharacters(in: .whitespacesAndNewlines)
+        {
             return ""
         }
 
@@ -880,7 +911,8 @@ public enum TextInjector {
         _ = ancestors
         var descriptionGhostTexts = Set<String>()
         if target.committedCharacterCount == 0,
-           let description = target.description {
+            let description = target.description
+        {
             let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { descriptionGhostTexts.insert(trimmed) }
         }
@@ -898,7 +930,8 @@ public enum TextInjector {
     private static func selectedTextRange(of element: AXUIElement) -> CFRange? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &ref) == .success,
-              let ref, CFGetTypeID(ref) == AXValueGetTypeID() else { return nil }
+            let ref, CFGetTypeID(ref) == AXValueGetTypeID()
+        else { return nil }
         let value = ref as! AXValue
         guard AXValueGetType(value) == .cfRange else { return nil }
         var range = CFRange(location: 0, length: 0)
@@ -931,7 +964,8 @@ public enum TextInjector {
     private static func isEditable(_ element: AXUIElement) -> Bool {
         var namesRef: CFArray?
         if AXUIElementCopyAttributeNames(element, &namesRef) == .success,
-           let attrs = namesRef as? [String] {
+            let attrs = namesRef as? [String]
+        {
             let textAttrs: Set<String> = [
                 kAXSelectedTextRangeAttribute as String,
                 kAXInsertionPointLineNumberAttribute as String,
@@ -943,7 +977,8 @@ public enum TextInjector {
 
         var settable: DarwinBoolean = false
         if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success,
-           settable.boolValue {
+            settable.boolValue
+        {
             return true
         }
 
@@ -984,7 +1019,8 @@ public enum TextInjector {
     private static func integerAttribute(_ element: AXUIElement, _ attribute: String) -> Int? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success,
-              let number = ref as? NSNumber else { return nil }
+            let number = ref as? NSNumber
+        else { return nil }
         return number.intValue
     }
 
@@ -1056,10 +1092,12 @@ public enum TextInjector {
         if subroleReads.contains(.value("AXSecureTextField")) { return .secure }
 
         let roleReads = [focusedRole] + [editableRole].compactMap { $0 }
-        guard roleReads.allSatisfy({ read in
-            if case .value = read { return true }
-            return false
-        }) else {
+        guard
+            roleReads.allSatisfy({ read in
+                if case .value = read { return true }
+                return false
+            })
+        else {
             return .unknown
         }
 
@@ -1134,9 +1172,11 @@ public enum TextInjector {
 
     @discardableResult
     @MainActor
-    static func typeUnicode(_ text: String, valid: () -> Bool,
-                            post: (([UniChar]) -> Bool)? = nil,
-                            sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }) async -> Bool {
+    static func typeUnicode(
+        _ text: String, valid: () -> Bool,
+        post: (([UniChar]) -> Bool)? = nil,
+        sleep: (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) async -> Bool {
         if text.isEmpty { return true }
         let source = post == nil ? CGEventSource(stateID: .hidSystemState) : nil
         source?.localEventsSuppressionInterval = 0
@@ -1174,15 +1214,18 @@ public enum TextInjector {
         let source = CGEventSource(stateID: .hidSystemState)
         source?.localEventsSuppressionInterval = 0
         for _ in 0..<count {
-            guard let keyDown = CGEvent(
-                keyboardEventSource: source,
-                virtualKey: CGKeyCode(kVK_Delete),
-                keyDown: true
-            ), let keyUp = CGEvent(
-                keyboardEventSource: source,
-                virtualKey: CGKeyCode(kVK_Delete),
-                keyDown: false
-            ) else { return false }
+            guard
+                let keyDown = CGEvent(
+                    keyboardEventSource: source,
+                    virtualKey: CGKeyCode(kVK_Delete),
+                    keyDown: true
+                ),
+                let keyUp = CGEvent(
+                    keyboardEventSource: source,
+                    virtualKey: CGKeyCode(kVK_Delete),
+                    keyDown: false
+                )
+            else { return false }
             keyDown.post(tap: .cghidEventTap)
             keyUp.post(tap: .cghidEventTap)
         }
@@ -1234,7 +1277,10 @@ public enum TextInjector {
     /// What the user had copied, also while a previous dictation is still on the clipboard.
     private static func originalClipboard(of pasteboard: NSPasteboard) -> PasteboardSnapshot {
         if let pendingRestore, pendingRestore.pasteboard == pasteboard.name,
-           pendingRestore.changeCount == pasteboard.changeCount { return pendingRestore.original }
+            pendingRestore.changeCount == pasteboard.changeCount
+        {
+            return pendingRestore.original
+        }
         return PasteboardSnapshot.capture(from: pasteboard)
     }
 
@@ -1282,36 +1328,40 @@ final class SystemLiveTextInjector: LiveTextInserting {
             return await TextInjector.insert(text, restoreClipboard: restoreClipboard).result
         }
         defer { if session === active { session = nil } }
-        return (try? await TextInsertionQueue.shared.run { [self] in
-            let updateSucceeded = await TextInjector.reviseLiveSession(active, with: text)
-            guard session === active, !Task.isCancelled,
-                  active.isValid, TextInjector.liveTargetIsStillFocused(active) else {
-                TextInjector.restoreLiveClipboard(active)
-                return .manualFallback(.targetChanged)
-            }
-            guard TextInjector.liveDeliveryConfirmation(
-                updateSucceeded: updateSucceeded,
-                readbackVerified: active.lastUpdateWasVerified
-            ) == .inserted else {
-                let pasteboard = NSPasteboard.general
-                if let expected = active.lastClipboardChangeCount, pasteboard.changeCount != expected {
-                    return .manualFallback(.notConfirmed)
+        return
+            (try? await TextInsertionQueue.shared.run { [self] in
+                let updateSucceeded = await TextInjector.reviseLiveSession(active, with: text)
+                guard session === active, !Task.isCancelled,
+                    active.isValid, TextInjector.liveTargetIsStillFocused(active)
+                else {
+                    TextInjector.restoreLiveClipboard(active)
+                    return .manualFallback(.targetChanged)
                 }
-                pasteboard.clearContents()
-                pasteboard.setString(text, forType: .string)
-                return .clipboardOnly("Live text was sent, but the target did not confirm insertion")
-            }
-            if restoreClipboard {
-                TextInjector.restoreLiveClipboard(active)
-            } else {
-                let pasteboard = NSPasteboard.general
-                if active.lastClipboardChangeCount == nil || pasteboard.changeCount == active.lastClipboardChangeCount {
+                guard
+                    TextInjector.liveDeliveryConfirmation(
+                        updateSucceeded: updateSucceeded,
+                        readbackVerified: active.lastUpdateWasVerified
+                    ) == .inserted
+                else {
+                    let pasteboard = NSPasteboard.general
+                    if let expected = active.lastClipboardChangeCount, pasteboard.changeCount != expected {
+                        return .manualFallback(.notConfirmed)
+                    }
                     pasteboard.clearContents()
                     pasteboard.setString(text, forType: .string)
+                    return .clipboardOnly("Live text was sent, but the target did not confirm insertion")
                 }
-            }
-            return .inserted
-        }) ?? .manualFallback(.targetChanged)
+                if restoreClipboard {
+                    TextInjector.restoreLiveClipboard(active)
+                } else {
+                    let pasteboard = NSPasteboard.general
+                    if active.lastClipboardChangeCount == nil || pasteboard.changeCount == active.lastClipboardChangeCount {
+                        pasteboard.clearContents()
+                        pasteboard.setString(text, forType: .string)
+                    }
+                }
+                return .inserted
+            }) ?? .manualFallback(.targetChanged)
     }
 
     func cancel() {
@@ -1326,10 +1376,11 @@ struct PasteboardSnapshot {
 
     static func capture(from pasteboard: NSPasteboard) -> PasteboardSnapshot {
         let items = (pasteboard.pasteboardItems ?? []).map { item in
-            Item(types: item.types.compactMap { type in
-                guard let data = item.data(forType: type) else { return nil }
-                return (type, data)
-            })
+            Item(
+                types: item.types.compactMap { type in
+                    guard let data = item.data(forType: type) else { return nil }
+                    return (type, data)
+                })
         }
         return PasteboardSnapshot(items: items)
     }

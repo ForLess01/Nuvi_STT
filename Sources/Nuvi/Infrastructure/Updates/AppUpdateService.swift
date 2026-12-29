@@ -10,7 +10,8 @@ struct StableAppVersion: Comparable, Equatable {
         let value = text.hasPrefix("v") ? String(text.dropFirst()) : text
         let pieces = value.split(separator: ".", omittingEmptySubsequences: false)
         guard pieces.count == 3,
-              pieces.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+            pieces.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } })
+        else { return nil }
         let numbers = pieces.compactMap { Int($0) }
         guard numbers.count == 3 else { return nil }
         components = numbers
@@ -43,19 +44,21 @@ struct AppRelease: Codable, Equatable {
 
     static func validatedURL(tag: String, url: URL) -> URL? {
         guard StableAppVersion(tag) != nil,
-              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "https", parts.host == "github.com", parts.port == nil,
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.percentEncodedPath == "/ForLess01/Nuvi_STT/releases/tag/\(tag)" else { return nil }
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            parts.scheme == "https", parts.host == "github.com", parts.port == nil,
+            parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+            parts.percentEncodedPath == "/ForLess01/Nuvi_STT/releases/tag/\(tag)"
+        else { return nil }
         return url
     }
 
     static func validatedDownloadURL(tag: String, url: URL) -> URL? {
         guard StableAppVersion(tag) != nil,
-              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "https", parts.host == "github.com", parts.port == nil,
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.percentEncodedPath == "/ForLess01/Nuvi_STT/releases/download/\(tag)/Nuvi.zip" else { return nil }
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            parts.scheme == "https", parts.host == "github.com", parts.port == nil,
+            parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+            parts.percentEncodedPath == "/ForLess01/Nuvi_STT/releases/download/\(tag)/Nuvi.zip"
+        else { return nil }
         return url
     }
 
@@ -63,7 +66,8 @@ struct AppRelease: Codable, Equatable {
         guard let digest else { return nil }
         let hex = digest.hasPrefix("sha256:") ? String(digest.dropFirst("sha256:".count)) : digest
         guard hex.count == 64,
-              hex.allSatisfy({ $0.isASCII && ($0.isNumber || ("a"..."f").contains($0) || ("A"..."F").contains($0)) }) else {
+            hex.allSatisfy({ $0.isASCII && ($0.isNumber || ("a"..."f").contains($0) || ("A"..."F").contains($0)) })
+        else {
             return nil
         }
         return hex.lowercased()
@@ -71,10 +75,11 @@ struct AppRelease: Codable, Equatable {
 
     static func validatedAsset(tag: String, asset: Asset?) -> Asset? {
         guard let asset,
-              let downloadURL = validatedDownloadURL(tag: tag, url: asset.downloadURL),
-              let sha256 = validatedSHA256(asset.sha256),
-              asset.size > 0,
-              asset.size <= maxArchiveSizeBytes else { return nil }
+            let downloadURL = validatedDownloadURL(tag: tag, url: asset.downloadURL),
+            let sha256 = validatedSHA256(asset.sha256),
+            asset.size > 0,
+            asset.size <= maxArchiveSizeBytes
+        else { return nil }
         return Asset(downloadURL: downloadURL, sha256: sha256, size: asset.size)
     }
 
@@ -94,16 +99,18 @@ struct AppRelease: Codable, Equatable {
         }
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         guard !payload.draft, !payload.prerelease,
-              let url = validatedURL(tag: payload.tag_name, url: payload.html_url) else {
+            let url = validatedURL(tag: payload.tag_name, url: payload.html_url)
+        else {
             throw URLError(.cannotParseResponse)
         }
         let verifiedAsset: Asset? = payload.assets?
             .first(where: { $0.name == "Nuvi.zip" })
             .flatMap { candidate in
                 guard let downloadURL = validatedDownloadURL(tag: payload.tag_name, url: candidate.browser_download_url),
-                      let sha256 = validatedSHA256(candidate.digest),
-                      candidate.size > 0,
-                      candidate.size <= maxArchiveSizeBytes else { return nil }
+                    let sha256 = validatedSHA256(candidate.digest),
+                    candidate.size > 0,
+                    candidate.size <= maxArchiveSizeBytes
+                else { return nil }
                 return Asset(downloadURL: downloadURL, sha256: sha256, size: candidate.size)
             }
         return AppRelease(tag: payload.tag_name, url: url, asset: verifiedAsset)
@@ -155,8 +162,10 @@ final class AppUpdateService: ObservableObject {
     private var installing: Task<Void, Never>?
     private var lifecycle: Task<Void, Never>?
 
-    init(installedVersion: String, defaults: UserDefaults, now: @escaping () -> Date = Date.init,
-         fetch: @escaping Fetch, notify: @escaping Notify, install: Install? = nil) {
+    init(
+        installedVersion: String, defaults: UserDefaults, now: @escaping () -> Date = Date.init,
+        fetch: @escaping Fetch, notify: @escaping Notify, install: Install? = nil
+    ) {
         self.installedVersion = installedVersion
         self.defaults = defaults
         self.now = now
@@ -167,10 +176,11 @@ final class AppUpdateService: ObservableObject {
         status = Status(rawValue: defaults.string(forKey: "updates.status") ?? "") ?? .idle
         notificationStatus = AppUpdateNotificationStatus(rawValue: defaults.string(forKey: "updates.notificationStatus") ?? "") ?? .idle
         if let data = defaults.data(forKey: "updates.availableRelease"),
-           let release = try? JSONDecoder().decode(AppRelease.self, from: data),
-           AppRelease.validatedURL(tag: release.tag, url: release.url) != nil,
-           let installed = StableAppVersion(installedVersion),
-           let latest = StableAppVersion(release.tag), latest > installed {
+            let release = try? JSONDecoder().decode(AppRelease.self, from: data),
+            AppRelease.validatedURL(tag: release.tag, url: release.url) != nil,
+            let installed = StableAppVersion(installedVersion),
+            let latest = StableAppVersion(release.tag), latest > installed
+        {
             availableRelease = AppRelease(
                 tag: release.tag,
                 url: release.url,
@@ -186,8 +196,7 @@ final class AppUpdateService: ObservableObject {
         lifecycle = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.check()
-                do { try await Task.sleep(nanoseconds: 60 * 60 * 1_000_000_000) }
-                catch { break }
+                do { try await Task.sleep(nanoseconds: 60 * 60 * 1_000_000_000) } catch { break }
             }
         }
     }
@@ -276,7 +285,8 @@ final class AppUpdateService: ObservableObject {
             guard response.status == 200 else { throw URLError(.badServerResponse) }
             let release = try AppRelease.decode(response.data)
             guard let installed = StableAppVersion(installedVersion),
-                  let latest = StableAppVersion(release.tag) else { throw URLError(.cannotParseResponse) }
+                let latest = StableAppVersion(release.tag)
+            else { throw URLError(.cannotParseResponse) }
             defaults.removeObject(forKey: "updates.rateLimitUntil")
             defaults.set(date.addingTimeInterval(Self.checkInterval), forKey: "updates.nextCheck")
             setStatus(.current)

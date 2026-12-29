@@ -105,13 +105,15 @@ final class HistoryMenuTests: XCTestCase {
 
     func testPreparationStatusUsesNeutralBrandWhileCancellationRemainsAvailable() {
         for language in [AppLanguage.english, .spanish] {
-            XCTAssertEqual(MenuBarStatusPresentation.label(
-                for: .preparing, language: language, showsStatus: true, showsPill: false, isLiveSession: true
-            ), "Nuvi")
+            XCTAssertEqual(
+                MenuBarStatusPresentation.label(
+                    for: .preparing, language: language, showsStatus: true, showsPill: false, isLiveSession: true
+                ), "Nuvi")
         }
-        XCTAssertNil(MenuBarStatusPresentation.label(
-            for: .preparing, language: .english, showsStatus: false, showsPill: false, isLiveSession: false
-        ))
+        XCTAssertNil(
+            MenuBarStatusPresentation.label(
+                for: .preparing, language: .english, showsStatus: false, showsPill: false, isLiveSession: false
+            ))
     }
 
     func testMenuBarStatusCanBeHiddenOrLocalizedWithoutRemovingTheIsologo() {
@@ -168,9 +170,10 @@ final class HistoryMenuTests: XCTestCase {
     /// The pill already shows the state, so the menu bar must not repeat it.
     func testMenuBarStaysQuietWhileThePillIsVisible() {
         for state in [DictationState.preparing, .listening, .transcribing, .inserted, .copied] {
-            XCTAssertNil(MenuBarStatusPresentation.label(
-                for: state, language: .english, showsStatus: true, showsPill: true, isLiveSession: false
-            ))
+            XCTAssertNil(
+                MenuBarStatusPresentation.label(
+                    for: state, language: .english, showsStatus: true, showsPill: true, isLiveSession: false
+                ))
         }
     }
 
@@ -209,8 +212,9 @@ final class HistoryMenuTests: XCTestCase {
                 occupiedX.append(x)
                 occupiedY.append(y)
                 if let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                   color.blueComponent > color.redComponent,
-                   color.redComponent > color.greenComponent {
+                    color.blueComponent > color.redComponent,
+                    color.redComponent > color.greenComponent
+                {
                     lavenderPixels += 1
                 }
             }

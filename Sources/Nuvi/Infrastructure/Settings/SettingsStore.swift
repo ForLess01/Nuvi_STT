@@ -1,6 +1,5 @@
 import Foundation
 
-
 extension Notification.Name {
     static let nuviTranscriptionConfigurationDidChange = Notification.Name("nuvi.transcriptionConfigurationDidChange")
     static let nuviOutputPreferencesDidChange = Notification.Name("nuvi.outputPreferencesDidChange")
@@ -126,7 +125,8 @@ public final class SettingsStore: @unchecked Sendable {
     public var pillPosition: PillPosition {
         get {
             if let raw = defaults.string(forKey: Keys.pillPosition),
-               let pos = PillPosition(serializedString: raw) {
+                let pos = PillPosition(serializedString: raw)
+            {
                 return pos
             }
             return .topLeft

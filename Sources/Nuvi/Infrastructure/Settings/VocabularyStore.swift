@@ -34,7 +34,8 @@ public final class VocabularyStore: ObservableObject {
 
     public init() {
         if let data = UserDefaults.standard.data(forKey: key),
-           let decoded = try? JSONDecoder().decode([VocabularyRule].self, from: data) {
+            let decoded = try? JSONDecoder().decode([VocabularyRule].self, from: data)
+        {
             rules = decoded
         } else {
             rules = []

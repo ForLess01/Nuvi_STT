@@ -8,8 +8,7 @@ enum SpeechStreamSessions {
         cleanup: () async -> Void
     ) async throws -> Value {
         let result: Result<Value, Error>
-        do { result = .success(try await operation()) }
-        catch { result = .failure(error) }
+        do { result = .success(try await operation()) } catch { result = .failure(error) }
         // One exit path ensures cleanup is also joined on failure/cancellation.
         await cleanup()
         return try result.get()
@@ -48,27 +47,29 @@ enum SpeechStreamSessions {
                 }
                 do {
                     try await withTaskCancellationHandler {
-                        try await withCleanup(operation: {
-                            var lastPartial = ""
-                            for await _ in refreshes {
-                                try Task.checkCancellation()
-                                let text = try await decode(await intake.windowSnapshot())
-                                if !text.isEmpty, text != lastPartial {
-                                    continuation.yield(.partial(text))
-                                    lastPartial = text
+                        try await withCleanup(
+                            operation: {
+                                var lastPartial = ""
+                                for await _ in refreshes {
+                                    try Task.checkCancellation()
+                                    let text = try await decode(await intake.windowSnapshot())
+                                    if !text.isEmpty, text != lastPartial {
+                                        continuation.yield(.partial(text))
+                                        lastPartial = text
+                                    }
                                 }
-                            }
-                            try await producer.value
-                            try Task.checkCancellation()
-                            let samples = await intake.finalSamples()
-                            guard !samples.isEmpty else { throw NuviError.noAudioReceived }
-                            let final = try await decode(samples)
-                            try Task.checkCancellation()
-                            continuation.yield(.final(final))
-                        }, cleanup: {
-                            producer.cancel()
-                            _ = await producer.result
-                        })
+                                try await producer.value
+                                try Task.checkCancellation()
+                                let samples = await intake.finalSamples()
+                                guard !samples.isEmpty else { throw NuviError.noAudioReceived }
+                                let final = try await decode(samples)
+                                try Task.checkCancellation()
+                                continuation.yield(.final(final))
+                            },
+                            cleanup: {
+                                producer.cancel()
+                                _ = await producer.result
+                            })
                     } onCancel: {
                         producer.cancel()
                     }
@@ -113,58 +114,63 @@ enum SpeechStreamSessions {
                 }
                 do {
                     try await withTaskCancellationHandler {
-                        try await withCleanup(operation: {
-                            var transcript = SegmentedTranscript()
-                            var settled = SettledWords()
-                            for await _ in refreshes {
-                                try Task.checkCancellation()
-                                let text: String
-                                // A segment that fails is kept, and tried again with the next refresh.
-                                if let segment = await intake.segment(of: segmentSamples) {
-                                    guard let words = try? await decode(segment) else { continue }
-                                    text = transcript.text(with: words)
-                                    await intake.drop(transcript.close(words, in: segment, keeping: minimumSamples))
-                                } else if reportingPartials,
-                                          let segment = await intake.segmentWithNews(minimum: minimumSamples) {
-                                    guard let words = try? await decode(segment) else { continue }
-                                    text = transcript.text(with: words)
-                                } else { continue }
-                                if reportingPartials, let text = settled.update(with: text) {
-                                    continuation.yield(.partial(text))
-                                }
-                            }
-                            try await producer.value
-                            guard await intake.hasReceivedAudio else { throw NuviError.noAudioReceived }
-
-                            var failure: Error?
-                            var text = ""
-                            var isFinished = false
-                            while !isFinished {
-                                try Task.checkCancellation()
-                                let full = await intake.segment(of: segmentSamples)
-                                let segment: [Float]
-                                if let full { segment = full } else { segment = await intake.pending }
-                                var words: [HeardWord] = []
-                                do { words = try await decodeTwice(segment, with: decode) } catch {
+                        try await withCleanup(
+                            operation: {
+                                var transcript = SegmentedTranscript()
+                                var settled = SettledWords()
+                                for await _ in refreshes {
                                     try Task.checkCancellation()
-                                    // The rest of a long recording is worth more than an error.
-                                    NuviLog.write("Nuvi/speech: a segment could not be transcribed: \(error)")
-                                    failure = error
+                                    let text: String
+                                    // A segment that fails is kept, and tried again with the next refresh.
+                                    if let segment = await intake.segment(of: segmentSamples) {
+                                        guard let words = try? await decode(segment) else { continue }
+                                        text = transcript.text(with: words)
+                                        await intake.drop(transcript.close(words, in: segment, keeping: minimumSamples))
+                                    } else if reportingPartials,
+                                        let segment = await intake.segmentWithNews(minimum: minimumSamples)
+                                    {
+                                        guard let words = try? await decode(segment) else { continue }
+                                        text = transcript.text(with: words)
+                                    } else {
+                                        continue
+                                    }
+                                    if reportingPartials, let text = settled.update(with: text) {
+                                        continuation.yield(.partial(text))
+                                    }
                                 }
-                                if full != nil {
-                                    await intake.drop(transcript.close(words, in: segment, keeping: minimumSamples))
-                                } else {
-                                    text = transcript.text(with: words)
-                                    isFinished = true
+                                try await producer.value
+                                guard await intake.hasReceivedAudio else { throw NuviError.noAudioReceived }
+
+                                var failure: Error?
+                                var text = ""
+                                var isFinished = false
+                                while !isFinished {
+                                    try Task.checkCancellation()
+                                    let full = await intake.segment(of: segmentSamples)
+                                    let segment: [Float]
+                                    if let full { segment = full } else { segment = await intake.pending }
+                                    var words: [HeardWord] = []
+                                    do { words = try await decodeTwice(segment, with: decode) } catch {
+                                        try Task.checkCancellation()
+                                        // The rest of a long recording is worth more than an error.
+                                        NuviLog.write("Nuvi/speech: a segment could not be transcribed: \(error)")
+                                        failure = error
+                                    }
+                                    if full != nil {
+                                        await intake.drop(transcript.close(words, in: segment, keeping: minimumSamples))
+                                    } else {
+                                        text = transcript.text(with: words)
+                                        isFinished = true
+                                    }
                                 }
-                            }
-                            if text.isEmpty, let failure { throw failure }
-                            try Task.checkCancellation()
-                            continuation.yield(.final(text))
-                        }, cleanup: {
-                            producer.cancel()
-                            _ = await producer.result
-                        })
+                                if text.isEmpty, let failure { throw failure }
+                                try Task.checkCancellation()
+                                continuation.yield(.final(text))
+                            },
+                            cleanup: {
+                                producer.cancel()
+                                _ = await producer.result
+                            })
                     } onCancel: {
                         producer.cancel()
                     }
@@ -231,7 +237,8 @@ struct SegmentedTranscript {
         let places = words.indices.dropLast().filter {
             words[$0 + 1].start >= samples.count / 4 && words[$0 + 1].start <= samples.count - tail
         }
-        let place = places.last { words[$0].endsSentence }
+        let place =
+            places.last { words[$0].endsSentence }
             ?? places.last { words[$0].endsClause }
             ?? places.max { words[$0 + 1].start - words[$0].end < words[$1 + 1].start - words[$1].end }
         guard let place else {
@@ -282,15 +289,17 @@ private actor SegmentedIntake {
     private var received = 0
     private var decoded = 0
     private var wasQuiet = false
-    private let converter = BufferConverter(targetFormat: AVAudioFormat(
-        commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!)
+    private let converter = BufferConverter(
+        targetFormat: AVAudioFormat(
+            commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!)
 
     var hasReceivedAudio: Bool { received > 0 }
 
     /// The samples received so far.
     func append(_ buffer: AVAudioPCMBuffer) -> Int {
         guard let converted = converter.convert(buffer),
-              let channel = converted.floatChannelData else { return received }
+            let channel = converted.floatChannelData
+        else { return received }
         let source = UnsafeBufferPointer(start: channel[0], count: Int(converted.frameLength))
         pending.append(contentsOf: source)
         received += source.count
@@ -330,13 +339,15 @@ private actor WhisperIntake {
     init(windowCapacity: Int, maximumSamples: Int) {
         self.maximumSamples = maximumSamples
         window = RollingAudioWindow(capacity: windowCapacity)
-        converter = BufferConverter(targetFormat: AVAudioFormat(
-            commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!)
+        converter = BufferConverter(
+            targetFormat: AVAudioFormat(
+                commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!)
     }
 
     func append(_ buffer: AVAudioPCMBuffer) -> Int {
         guard let converted = converter.convert(buffer),
-              let channel = converted.floatChannelData else { return samples.count }
+            let channel = converted.floatChannelData
+        else { return samples.count }
         let source = UnsafeBufferPointer(
             start: channel[0], count: min(Int(converted.frameLength), maximumSamples - samples.count)
         )

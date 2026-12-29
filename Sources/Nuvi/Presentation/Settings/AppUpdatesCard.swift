@@ -9,8 +9,9 @@ struct AppUpdatesCard: View {
         case .downloading(let progress):
             let percent = Int((min(1, max(0, progress)) * 100).rounded())
             if let release = updates.availableRelease {
-                return tr("Downloading Nuvi \(release.version)… \(percent)%",
-                          "Descargando Nuvi \(release.version)… \(percent) %")
+                return tr(
+                    "Downloading Nuvi \(release.version)… \(percent)%",
+                    "Descargando Nuvi \(release.version)… \(percent) %")
             }
             return tr("Downloading update… \(percent)%", "Descargando actualización… \(percent) %")
         case .verifying:
@@ -33,8 +34,10 @@ struct AppUpdatesCard: View {
             return release.asset != nil
                 ? tr("Download, verify and install directly from Nuvi.", "Descarga, verifica e instala directamente desde Nuvi.")
                 : tr("Open the release page to install the update.", "Abre la página de la versión para instalar la actualización.")
-        case .failed: return tr("Couldn't check for updates. Try again when connected.", "No se pudo buscar actualizaciones. Inténtalo de nuevo cuando tengas conexión.")
-        case .rateLimited: return tr("The update server is busy. Nuvi will retry later.", "El servidor de actualizaciones está ocupado. Nuvi lo intentará más tarde.")
+        case .failed:
+            return tr("Couldn't check for updates. Try again when connected.", "No se pudo buscar actualizaciones. Inténtalo de nuevo cuando tengas conexión.")
+        case .rateLimited:
+            return tr("The update server is busy. Nuvi will retry later.", "El servidor de actualizaciones está ocupado. Nuvi lo intentará más tarde.")
         }
     }
 
@@ -76,13 +79,19 @@ struct AppUpdatesCard: View {
                     if updates.availableRelease != nil {
                         switch updates.notificationStatus {
                         case .denied:
-                            Text(tr("Allow Nuvi in System Settings → Notifications for automatic alerts.",
-                                    "Permite las notificaciones de Nuvi en Ajustes del Sistema → Notificaciones para recibir avisos automáticos."))
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(
+                                tr(
+                                    "Allow Nuvi in System Settings → Notifications for automatic alerts.",
+                                    "Permite las notificaciones de Nuvi en Ajustes del Sistema → Notificaciones para recibir avisos automáticos.")
+                            )
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
                         case .unavailable, .failed:
-                            Text(tr("System alerts aren't available. Your update remains available here.",
-                                    "Los avisos del sistema no están disponibles. La actualización sigue disponible aquí."))
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(
+                                tr(
+                                    "System alerts aren't available. Your update remains available here.",
+                                    "Los avisos del sistema no están disponibles. La actualización sigue disponible aquí.")
+                            )
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
                         case .idle, .delivered: EmptyView()
                         }
                     }
@@ -99,8 +108,10 @@ struct AppUpdatesCard: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(!updates.canInstallAvailableRelease)
-                                .help(tr("Download, verify the signing identity, back up the current app, and restart into the new version.",
-                                         "Descarga, verifica la identidad de firma, guarda un respaldo de la app actual y reinicia en la nueva versión."))
+                                .help(
+                                    tr(
+                                        "Download, verify the signing identity, back up the current app, and restart into the new version.",
+                                        "Descarga, verifica la identidad de firma, guarda un respaldo de la app actual y reinicia en la nueva versión."))
                             }
                         }
                         Button(tr("Check for updates", "Buscar actualizaciones")) {

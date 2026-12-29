@@ -134,9 +134,11 @@ final class MenuBarLabel: NSObject {
             logo.draw(in: NSRect(x: inset, y: inset, width: logoSize, height: logoSize))
             NSBezierPath(rect: rect).addClip()
             for text in frame.texts where text.alpha > 0.01 {
-                let string = NSAttributedString(string: text.string, attributes: [
-                    .font: font, .foregroundColor: NSColor.labelColor.withAlphaComponent(text.alpha)
-                ])
+                let string = NSAttributedString(
+                    string: text.string,
+                    attributes: [
+                        .font: font, .foregroundColor: NSColor.labelColor.withAlphaComponent(text.alpha)
+                    ])
                 let baseline = (height - font.capHeight) / 2 - text.drop
                 string.draw(at: NSPoint(x: inset + logoSize + gap, y: baseline + font.descender))
             }

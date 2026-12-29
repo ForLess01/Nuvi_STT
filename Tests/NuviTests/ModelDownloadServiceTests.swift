@@ -194,9 +194,11 @@ final class ModelDownloadServiceTests: XCTestCase {
 
     func testDeletionFailureIsReported() async {
         let model = makeWhisperModel()
-        let service = ModelDownloadService(testingCatalog: [model], deletionOperation: { _ in
-            throw CocoaError(.fileWriteNoPermission)
-        })
+        let service = ModelDownloadService(
+            testingCatalog: [model],
+            deletionOperation: { _ in
+                throw CocoaError(.fileWriteNoPermission)
+            })
         service.deleteModel(modelId: model.id)
         await waitUntil { service.lastError != nil }
         XCTAssertNotNil(service.lastError)
@@ -224,7 +226,8 @@ final class ModelDownloadServiceTests: XCTestCase {
         let firstStarted = AsyncGate()
         let firstRelease = AsyncGate()
         var providerRoots: [URL] = []
-        let service = ModelDownloadService(testingCatalog: [model], modelDownloadBase: root,
+        let service = ModelDownloadService(
+            testingCatalog: [model], modelDownloadBase: root,
             stagedDownloadOperation: { [self] model, base, _ in
                 providerRoots.append(base)
                 let directory = ModelStorage.whisperModelDirectory(modelID: model.id, base: base)
@@ -262,7 +265,8 @@ final class ModelDownloadServiceTests: XCTestCase {
     }
 
     private func addCoreMLBundle(named name: String, to modelDirectory: URL) throws {
-        let weights = modelDirectory
+        let weights =
+            modelDirectory
             .appendingPathComponent("\(name).mlmodelc", isDirectory: true)
             .appendingPathComponent("weights", isDirectory: true)
         try FileManager.default.createDirectory(at: weights, withIntermediateDirectories: true)

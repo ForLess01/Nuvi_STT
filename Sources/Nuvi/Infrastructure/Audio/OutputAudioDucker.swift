@@ -54,7 +54,8 @@ internal final class SystemAudioOutputVolumeController: AudioOutputVolumeControl
         )
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr,
-              size > 0 else { return nil }
+            size > 0
+        else { return nil }
         let count = Int(size) / MemoryLayout<AudioDeviceID>.size
         var devices = [AudioDeviceID](repeating: 0, count: count)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &devices) == noErr
@@ -208,9 +209,10 @@ internal final class OutputAudioDucker: @unchecked Sendable {
             s.rampTask = nil
 
             guard let device = controller.defaultOutputDeviceID(),
-                  controller.isVolumeSettable(device: device),
-                  controller.isMuted(device: device) != true,
-                  let current = controller.currentVolume(device: device) else {
+                controller.isVolumeSettable(device: device),
+                controller.isMuted(device: device) != true,
+                let current = controller.currentVolume(device: device)
+            else {
                 clearLocked(&s)
                 return nil
             }
@@ -220,9 +222,10 @@ internal final class OutputAudioDucker: @unchecked Sendable {
             // so rapid back-to-back PTT sessions never drift downward.
             let original: Float
             if s.deviceID == device,
-               let savedOriginal = s.originalVolume,
-               let lastApplied = s.lastAppliedVolume,
-               abs(current - lastApplied) <= Self.manualOverrideTolerance {
+                let savedOriginal = s.originalVolume,
+                let lastApplied = s.lastAppliedVolume,
+                abs(current - lastApplied) <= Self.manualOverrideTolerance
+            {
                 original = savedOriginal
             } else {
                 guard current > Self.minimumDuckableVolume else {
@@ -266,9 +269,10 @@ internal final class OutputAudioDucker: @unchecked Sendable {
     func restore() {
         let plan: (device: AudioDeviceID, start: Float, target: Float, generation: UInt64)? = state.withLock { s in
             guard s.isDucking,
-                  let device = s.deviceID,
-                  let original = s.originalVolume,
-                  let lastApplied = s.lastAppliedVolume else {
+                let device = s.deviceID,
+                let original = s.originalVolume,
+                let lastApplied = s.lastAppliedVolume
+            else {
                 return nil
             }
             s.rampTask?.cancel()
@@ -276,8 +280,9 @@ internal final class OutputAudioDucker: @unchecked Sendable {
             s.isDucking = false
 
             guard controller.isVolumeSettable(device: device),
-                  let current = controller.currentVolume(device: device),
-                  abs(current - lastApplied) <= Self.manualOverrideTolerance else {
+                let current = controller.currentVolume(device: device),
+                abs(current - lastApplied) <= Self.manualOverrideTolerance
+            else {
                 // User changed the volume manually or device is gone: respect it.
                 clearLocked(&s)
                 return nil
@@ -306,8 +311,9 @@ internal final class OutputAudioDucker: @unchecked Sendable {
             s.rampTask?.cancel()
             s.rampTask = nil
             guard let device = s.deviceID,
-                  let original = s.originalVolume,
-                  let lastApplied = s.lastAppliedVolume else {
+                let original = s.originalVolume,
+                let lastApplied = s.lastAppliedVolume
+            else {
                 clearLocked(&s)
                 return nil
             }
@@ -316,8 +322,9 @@ internal final class OutputAudioDucker: @unchecked Sendable {
         }
         guard let snapshot else { return }
         guard controller.isVolumeSettable(device: snapshot.device),
-              let current = controller.currentVolume(device: snapshot.device),
-              abs(current - snapshot.lastApplied) <= Self.manualOverrideTolerance else {
+            let current = controller.currentVolume(device: snapshot.device),
+            abs(current - snapshot.lastApplied) <= Self.manualOverrideTolerance
+        else {
             return
         }
         _ = controller.setVolume(snapshot.original, device: snapshot.device)
@@ -327,13 +334,15 @@ internal final class OutputAudioDucker: @unchecked Sendable {
     /// actively ducking and the device is still sitting at the ducked level.
     func recoverInterruptedDuckIfNeeded() {
         guard let defaults,
-              let data = defaults.data(forKey: Self.recoveryDefaultsKey) else { return }
+            let data = defaults.data(forKey: Self.recoveryDefaultsKey)
+        else { return }
         defaults.removeObject(forKey: Self.recoveryDefaultsKey)
         guard let checkpoint = try? JSONDecoder().decode(RecoveryCheckpoint.self, from: data),
-              let device = controller.deviceID(forUID: checkpoint.deviceUID),
-              controller.isVolumeSettable(device: device),
-              let current = controller.currentVolume(device: device),
-              abs(current - checkpoint.duckedVolume) <= Self.manualOverrideTolerance else {
+            let device = controller.deviceID(forUID: checkpoint.deviceUID),
+            controller.isVolumeSettable(device: device),
+            let current = controller.currentVolume(device: device),
+            abs(current - checkpoint.duckedVolume) <= Self.manualOverrideTolerance
+        else {
             return
         }
         _ = controller.setVolume(checkpoint.originalVolume, device: device)
@@ -392,7 +401,8 @@ internal final class OutputAudioDucker: @unchecked Sendable {
         state.withLock { s in
             guard s.generation == generation else { return false }
             guard let expected = s.lastAppliedVolume,
-                  let current = controller.currentVolume(device: device) else {
+                let current = controller.currentVolume(device: device)
+            else {
                 clearLocked(&s)
                 return false
             }

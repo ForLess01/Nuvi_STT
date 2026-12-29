@@ -26,7 +26,8 @@ enum NuviBrand {
     /// while the main mark swaps between approved palette values for contrast.
     static func menuBarImage(pointSize: CGFloat = 20) -> NSImage {
         guard let dark = resourceImage(named: "NuviIsologoDark"),
-              let light = resourceImage(named: "NuviIsologoLight") else {
+            let light = resourceImage(named: "NuviIsologoLight")
+        else {
             return FerrofluidBlobImage.menuBarSpectrumImage(pointSize: pointSize)
         }
 

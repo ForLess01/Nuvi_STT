@@ -53,7 +53,9 @@ public final class ModifierHotkey {
             NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handler)
         },
         installLocal: @escaping MonitorInstaller = { mask, handler in
-            NSEvent.addLocalMonitorForEvents(matching: mask) { event in handler(event); return event }
+            NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+                handler(event); return event
+            }
         },
         removeMonitor: @escaping (Any) -> Void = { NSEvent.removeMonitor($0) },
         onPress: @escaping () -> Void,

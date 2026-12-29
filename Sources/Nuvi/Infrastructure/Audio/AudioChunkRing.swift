@@ -140,8 +140,9 @@ internal final class AudioChunkRing: @unchecked Sendable {
         guard !closed.load(ordering: .acquiring) else { return .closed }
 
         guard frames > 0,
-              Int(frames) <= maxFrames,
-              channelCount == UInt32(self.channelCount) else {
+            Int(frames) <= maxFrames,
+            channelCount == UInt32(self.channelCount)
+        else {
             oversizedSlices.wrappingAdd(1, ordering: .relaxed)
             return .oversized
         }
@@ -153,11 +154,12 @@ internal final class AudioChunkRing: @unchecked Sendable {
         }
 
         let position = producerPosition
-        return .reserved(WriteReservation(
-            position: position,
-            slotIndex: Int(position % UInt64(capacity)),
-            frameCount: Int(frames)
-        ))
+        return .reserved(
+            WriteReservation(
+                position: position,
+                slotIndex: Int(position % UInt64(capacity)),
+                frameCount: Int(frames)
+            ))
     }
 
     /// Returns the destination list for an outstanding producer reservation.
@@ -172,11 +174,14 @@ internal final class AudioChunkRing: @unchecked Sendable {
     /// the queue is full. A caller must only request a destination that fits
     /// the preallocated capacity; an oversized slice is rejected rather than
     /// risking an out-of-bounds AudioUnitRender write.
-    internal func discardBufferList(frames: UInt32,
-                                    channelCount: UInt32) -> UnsafeMutablePointer<AudioBufferList>? {
+    internal func discardBufferList(
+        frames: UInt32,
+        channelCount: UInt32
+    ) -> UnsafeMutablePointer<AudioBufferList>? {
         guard frames > 0,
-              Int(frames) <= maxFrames,
-              channelCount == UInt32(self.channelCount) else {
+            Int(frames) <= maxFrames,
+            channelCount == UInt32(self.channelCount)
+        else {
             return nil
         }
         prepareAudioBufferList(discardSlot)
@@ -215,7 +220,8 @@ internal final class AudioChunkRing: @unchecked Sendable {
         }
         let frames = firstChannel.count
         guard frames <= Int(UInt32.max),
-              planarSamples.allSatisfy({ $0.count == frames }) else {
+            planarSamples.allSatisfy({ $0.count == frames })
+        else {
             oversizedSlices.wrappingAdd(1, ordering: .relaxed)
             return .oversized
         }

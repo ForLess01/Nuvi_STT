@@ -51,8 +51,9 @@ final class HistoryMigrationTests: XCTestCase {
         XCTAssertNotNil(invalid.lastPersistenceError)
         XCTAssertEqual(try Data(contentsOf: legacy), Data("broken".utf8))
         try JSONEncoder().encode([HistoryEntry(text: "primary")]).write(to: current)
-        let primary = HistoryStore(persistenceURL: current, legacyPersistenceURL: legacy, isHistoryEnabled: { true },
-                                   fileManager: TrashRecorder())
+        let primary = HistoryStore(
+            persistenceURL: current, legacyPersistenceURL: legacy, isHistoryEnabled: { true },
+            fileManager: TrashRecorder())
         XCTAssertEqual(primary.entries.map(\.text), ["primary"])
     }
 
@@ -60,8 +61,9 @@ final class HistoryMigrationTests: XCTestCase {
     func testMigrationLeavesNoOldCopy() throws {
         let (current, legacy, manager) = try makeFiles()
         try JSONEncoder().encode([HistoryEntry(text: "old")]).write(to: legacy)
-        let store = HistoryStore(persistenceURL: current, legacyPersistenceURL: legacy,
-                                 isHistoryEnabled: { true }, fileManager: manager)
+        let store = HistoryStore(
+            persistenceURL: current, legacyPersistenceURL: legacy,
+            isHistoryEnabled: { true }, fileManager: manager)
         XCTAssertEqual(store.entries.map(\.text), ["old"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
         XCTAssertTrue(manager.trashed.isEmpty, "Everything is in the new file")
@@ -76,8 +78,9 @@ final class HistoryMigrationTests: XCTestCase {
         try JSONEncoder().encode([shared]).write(to: current)
         try Data("migrated".utf8).write(to: current.appendingPathExtension("state"))
         try JSONEncoder().encode([shared, HistoryEntry(text: "only here")]).write(to: legacy)
-        let store = HistoryStore(persistenceURL: current, legacyPersistenceURL: legacy,
-                                 isHistoryEnabled: { true }, fileManager: manager)
+        let store = HistoryStore(
+            persistenceURL: current, legacyPersistenceURL: legacy,
+            isHistoryEnabled: { true }, fileManager: manager)
         XCTAssertEqual(store.entries, [shared])
         XCTAssertEqual(manager.trashed, [legacy])
         XCTAssertNil(store.lastPersistenceError)
@@ -88,8 +91,9 @@ final class HistoryMigrationTests: XCTestCase {
         try Data("broken".utf8).write(to: current)
         try Data("migrated".utf8).write(to: current.appendingPathExtension("state"))
         try JSONEncoder().encode([HistoryEntry(text: "old")]).write(to: legacy)
-        _ = HistoryStore(persistenceURL: current, legacyPersistenceURL: legacy,
-                         isHistoryEnabled: { true }, fileManager: manager)
+        _ = HistoryStore(
+            persistenceURL: current, legacyPersistenceURL: legacy,
+            isHistoryEnabled: { true }, fileManager: manager)
         XCTAssertTrue(FileManager.default.fileExists(atPath: legacy.path))
         XCTAssertTrue(manager.trashed.isEmpty)
     }

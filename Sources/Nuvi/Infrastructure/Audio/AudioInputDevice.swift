@@ -32,8 +32,9 @@ enum AudioInputDevice {
         allDevices().compactMap { device in
             // Aggregates that belong to this process, such as the system audio tap.
             guard !isPrivateAggregate(device), hasInputChannels(device),
-                  let uid = stringProperty(device, kAudioDevicePropertyDeviceUID),
-                  let name = stringProperty(device, kAudioObjectPropertyName) else { return nil }
+                let uid = stringProperty(device, kAudioDevicePropertyDeviceUID),
+                let name = stringProperty(device, kAudioObjectPropertyName)
+            else { return nil }
             return Device(
                 id: device, uid: uid, name: name, isBluetooth: isBluetoothTransport(device),
                 isVirtual: transportType(of: device) == kAudioDeviceTransportTypeVirtual
@@ -184,7 +185,8 @@ enum AudioInputDevice {
         )
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr,
-              size > 0 else { return [] }
+            size > 0
+        else { return [] }
 
         let count = Int(size) / MemoryLayout<AudioDeviceID>.size
         var devices = [AudioDeviceID](repeating: 0, count: count)
@@ -215,7 +217,8 @@ enum AudioInputDevice {
         var value: Unmanaged<CFDictionary>?
         var size = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr,
-              let composition = value?.takeRetainedValue() as? [String: Any] else { return false }
+            let composition = value?.takeRetainedValue() as? [String: Any]
+        else { return false }
         return (composition[kAudioAggregateDeviceIsPrivateKey] as? NSNumber)?.boolValue ?? false
     }
 

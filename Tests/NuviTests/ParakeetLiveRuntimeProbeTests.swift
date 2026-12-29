@@ -19,10 +19,12 @@ final class ParakeetLiveRuntimeProbeTests: XCTestCase {
         let feeder = Task {
             let totalFrames = AVAudioFramePosition(file.length)
             while file.framePosition < totalFrames {
-                guard let buffer = AVAudioPCMBuffer(
-                    pcmFormat: file.processingFormat,
-                    frameCapacity: 1_600
-                ) else { break }
+                guard
+                    let buffer = AVAudioPCMBuffer(
+                        pcmFormat: file.processingFormat,
+                        frameCapacity: 1_600
+                    )
+                else { break }
                 try file.read(into: buffer)
                 guard buffer.frameLength > 0 else { break }
                 continuation.yield(buffer)

@@ -41,10 +41,15 @@ final class HotkeyManagerTests: XCTestCase {
         let store = ShortcutsStore(defaults: defaults)
         var attempts = 0
         var removals = 0
-        let manager = HotkeyManager(store: store, factory: { id, _, _, _ in
-            .init(register: { attempts += 1; return id != HotkeyID.toggleDictation },
-                  unregister: { removals += 1 })
-        })
+        let manager = HotkeyManager(
+            store: store,
+            factory: { id, _, _, _ in
+                .init(
+                    register: {
+                        attempts += 1; return id != HotkeyID.toggleDictation
+                    },
+                    unregister: { removals += 1 })
+            })
         manager.start()
         XCTAssertEqual(attempts, 2)
         XCTAssertEqual(removals, 1)
@@ -66,9 +71,11 @@ final class HotkeyManagerTests: XCTestCase {
         let duplicate = try JSONEncoder().encode(KeyCombo.toggleDefault)
         defaults.set(duplicate, forKey: "nuvi.sc.ptt")
         let store = ShortcutsStore(defaults: defaults)
-        let manager = HotkeyManager(store: store, factory: { _, _, _, _ in
-            .init(register: { true }, unregister: {})
-        })
+        let manager = HotkeyManager(
+            store: store,
+            factory: { _, _, _, _ in
+                .init(register: { true }, unregister: {})
+            })
         manager.start()
         XCTAssertEqual(manager.activeRegistrationCount, 2)
         XCTAssertEqual(store.issue, .conflict)
@@ -79,16 +86,21 @@ final class HotkeyManagerTests: XCTestCase {
         let plain = KeyCombo(keyCode: 40, cocoaModifiers: .command, keyLabel: "K")
         let withFunction = KeyCombo(keyCode: 40, cocoaModifiers: [.command, .function], keyLabel: "Other")
         XCTAssertTrue(ShortcutsStore.conflicts(plain, withFunction))
-        XCTAssertFalse(ShortcutsStore.conflicts(KeyCombo(modifierOnly: .command),
-                                              KeyCombo(modifierOnly: [.command, .function])))
+        XCTAssertFalse(
+            ShortcutsStore.conflicts(
+                KeyCombo(modifierOnly: .command),
+                KeyCombo(modifierOnly: [.command, .function])))
     }
 
     func testModifierRegistrationRollsBackPartialMonitorInstallation() {
         var installed = 0
         var removed = 0
-        let hotkey = ModifierHotkey(mask: .command,
+        let hotkey = ModifierHotkey(
+            mask: .command,
             installGlobal: { _, _ in nil },
-            installLocal: { _, _ in installed += 1; return installed },
+            installLocal: { _, _ in
+                installed += 1; return installed
+            },
             removeMonitor: { _ in removed += 1 }, onPress: {})
         XCTAssertFalse(hotkey.register())
         XCTAssertEqual(installed, 3)
@@ -100,9 +112,14 @@ final class HotkeyManagerTests: XCTestCase {
     func testModifierReregistrationReleasesOldMonitors() {
         var installed = 0
         var removed = 0
-        let hotkey = ModifierHotkey(mask: .command,
-            installGlobal: { _, _ in installed += 1; return installed },
-            installLocal: { _, _ in installed += 1; return installed },
+        let hotkey = ModifierHotkey(
+            mask: .command,
+            installGlobal: { _, _ in
+                installed += 1; return installed
+            },
+            installLocal: { _, _ in
+                installed += 1; return installed
+            },
             removeMonitor: { _ in removed += 1 }, onPress: {})
         XCTAssertTrue(hotkey.register())
         XCTAssertTrue(hotkey.register())
@@ -128,9 +145,11 @@ final class HotkeyManagerTests: XCTestCase {
             XCTAssertNil(defaults.data(forKey: "nuvi.sc.toggle"))
         }
         // Function and arrow keys carry `fn` by themselves.
-        for accepted in [combo(k, .command), combo(k, [.option, .control]), combo(f5, .function), combo(f5, []),
-                         combo(121, .function), combo(121, []),  // Page Down types nothing.
-                         combo(left, [.function, .command]), KeyCombo(modifierOnly: .function)] {
+        for accepted in [
+            combo(k, .command), combo(k, [.option, .control]), combo(f5, .function), combo(f5, []),
+            combo(121, .function), combo(121, []), // Page Down types nothing.
+            combo(left, [.function, .command]), KeyCombo(modifierOnly: .function)
+        ] {
             XCTAssertTrue(store.update(.toggle, to: accepted), accepted.displayString)
             XCTAssertEqual(store.toggle, accepted)
             XCTAssertNil(store.issue)

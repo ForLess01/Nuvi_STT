@@ -2,10 +2,10 @@ import Foundation
 import Darwin
 import os
 #if canImport(WhisperKit)
-import WhisperKit
+    import WhisperKit
 #endif
 #if canImport(FluidAudio)
-import FluidAudio
+    import FluidAudio
 #endif
 
 /// Single source of truth for where downloaded models live on disk.
@@ -25,7 +25,8 @@ public enum ModelStorage {
             create: create
         )
         let appFolderName = Bundle.main.bundleIdentifier ?? "com.nuvi.app"
-        let base = applicationSupport
+        let base =
+            applicationSupport
             .appendingPathComponent(appFolderName, isDirectory: true)
             .appendingPathComponent("WhisperKit", isDirectory: true)
 
@@ -64,34 +65,34 @@ public enum ModelStorage {
         return modelID.contains("v2") ? "v2" : "v3"
     }
 
-#if canImport(FluidAudio)
-    static func asrVersion(_ version: String) -> AsrModelVersion {
-        switch version {
-        case "v2": return .v2
-        case "ultra": return .ultra
-        default: return .v3
+    #if canImport(FluidAudio)
+        static func asrVersion(_ version: String) -> AsrModelVersion {
+            switch version {
+            case "v2": return .v2
+            case "ultra": return .ultra
+            default: return .v3
+            }
         }
-    }
-#endif
+    #endif
 
     /// Resolve FluidAudio's exact versioned repository, never a substring match.
     /// The optional root is used only by isolated storage tests.
     static func parakeetDirectory(version: String, root: URL? = nil) -> URL? {
-#if canImport(FluidAudio)
-        let directory = AsrModels.defaultCacheDirectory(for: asrVersion(version))
-        return root?.appendingPathComponent(directory.lastPathComponent, isDirectory: true) ?? directory
-#else
-        return nil
-#endif
+        #if canImport(FluidAudio)
+            let directory = AsrModels.defaultCacheDirectory(for: asrVersion(version))
+            return root?.appendingPathComponent(directory.lastPathComponent, isDirectory: true) ?? directory
+        #else
+            return nil
+        #endif
     }
 
     static func parakeetRequiredFiles(version: String) -> (bundles: Set<String>, vocabulary: String)? {
-#if canImport(FluidAudio)
-        let bundles = version == "v2" ? ModelNames.ASR.requiredModels : ModelNames.ASR.requiredModelsV3(precision: .int8)
-        return (bundles, ModelNames.ASR.vocabularyFile)
-#else
-        return nil
-#endif
+        #if canImport(FluidAudio)
+            let bundles = version == "v2" ? ModelNames.ASR.requiredModels : ModelNames.ASR.requiredModelsV3(precision: .int8)
+            return (bundles, ModelNames.ASR.vocabularyFile)
+        #else
+            return nil
+        #endif
     }
 
     /// Reclaims transient directories left behind by previous Nuvi processes
@@ -107,13 +108,17 @@ public enum ModelStorage {
         let manager = FileManager.default
         for bucket in ["Readers", "Publications", "SDKAttempts"] {
             let directory = workspace.appendingPathComponent(bucket, isDirectory: true)
-            guard let entries = try? manager.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: nil,
-                options: []
-            ) else { continue }
-            for entry in entries where !entry.lastPathComponent.hasPrefix(sessionPrefix)
-                && !lasting.contains(entry.lastPathComponent) {
+            guard
+                let entries = try? manager.contentsOfDirectory(
+                    at: directory,
+                    includingPropertiesForKeys: nil,
+                    options: []
+                )
+            else { continue }
+            for entry in entries
+            where !entry.lastPathComponent.hasPrefix(sessionPrefix)
+                && !lasting.contains(entry.lastPathComponent)
+            {
                 do {
                     try manager.removeItem(at: entry)
                 } catch {
@@ -132,9 +137,9 @@ final class ModelReadSnapshot: @unchecked Sendable {
     private let ownedRoot: URL
     /// Starts as cleaned up when the copy also serves the next launches.
     private let cleanedUp: OSAllocatedUnfairLock<Bool>
-#if canImport(WhisperKit)
-    var whisperTokenizer: (any WhisperTokenizer)?
-#endif
+    #if canImport(WhisperKit)
+        var whisperTokenizer: (any WhisperTokenizer)?
+    #endif
     init(directory: URL, ownedRoot: URL, outlivesSession: Bool = false) {
         self.directory = directory
         self.ownedRoot = ownedRoot
@@ -160,16 +165,18 @@ final class ModelReadSnapshot: @unchecked Sendable {
         guard claimCleanup() else { return }
         let root = ownedRoot
         guard FileManager.default.fileExists(atPath: root.path) else { return }
-        do { try FileManager.default.removeItem(at: root) }
-        catch { NuviLog.write("Nuvi: Could not remove model read snapshot on shutdown: \(error.localizedDescription)") }
+        do { try FileManager.default.removeItem(at: root) } catch {
+            NuviLog.write("Nuvi: Could not remove model read snapshot on shutdown: \(error.localizedDescription)")
+        }
     }
 
     deinit {
         guard claimCleanup() else { return }
         let root = ownedRoot
         DispatchQueue.global(qos: .utility).async {
-            do { try FileManager.default.removeItem(at: root) }
-            catch { NuviLog.write("Nuvi: Could not remove model read snapshot: \(error.localizedDescription)") }
+            do { try FileManager.default.removeItem(at: root) } catch {
+                NuviLog.write("Nuvi: Could not remove model read snapshot: \(error.localizedDescription)")
+            }
         }
     }
 }

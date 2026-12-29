@@ -349,8 +349,9 @@ public enum PillPosition: Equatable, Hashable, Sendable {
         if serializedString.hasPrefix("custom:") {
             let components = serializedString.dropFirst("custom:".count).split(separator: ",")
             guard components.count == 2,
-                  let x = Double(components[0].trimmingCharacters(in: .whitespaces)),
-                  let y = Double(components[1].trimmingCharacters(in: .whitespaces)) else {
+                let x = Double(components[0].trimmingCharacters(in: .whitespaces)),
+                let y = Double(components[1].trimmingCharacters(in: .whitespaces))
+            else {
                 return nil
             }
             self = .custom(xRatio: x, yRatio: y)

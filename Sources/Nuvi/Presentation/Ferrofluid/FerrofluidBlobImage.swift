@@ -126,9 +126,11 @@ enum FerrofluidBlobImage {
     }
 
     /// Distance from point (px,py) to the segment a→b.
-    private static func sdSegment(_ px: Double, _ py: Double,
-                                  _ ax: Double, _ ay: Double,
-                                  _ bx: Double, _ by: Double) -> Double {
+    private static func sdSegment(
+        _ px: Double, _ py: Double,
+        _ ax: Double, _ ay: Double,
+        _ bx: Double, _ by: Double
+    ) -> Double {
         let pax = px - ax, pay = py - ay
         let bax = bx - ax, bay = by - ay
         let h = max(0, min(1, (pax * bax + pay * bay) / (bax * bax + bay * bay)))
@@ -138,9 +140,10 @@ enum FerrofluidBlobImage {
 
     private static func renderNBadge(pixels n: Int) -> CGImage {
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8,
-                            bytesPerRow: n * 4, space: space,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let ctx = CGContext(
+            data: nil, width: n, height: n, bitsPerComponent: 8,
+            bytesPerRow: n * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let ptr = ctx.data!.bindMemory(to: UInt8.self, capacity: n * n * 4)
         let S = Double(n)
 
@@ -152,8 +155,8 @@ enum FerrofluidBlobImage {
 
         // N geometry in centered units (-1...1), scaled by `half`.
         let topY = 0.58, botY = -0.58, lX = -0.40, rX = 0.40
-        let strokeW = 0.205       // stroke half-width
-        let aa = 1.3 / half       // ~1px antialias in centered units
+        let strokeW = 0.205 // stroke half-width
+        let aa = 1.3 / half // ~1px antialias in centered units
 
         for y in 0..<n {
             for x in 0..<n {
@@ -162,7 +165,8 @@ enum FerrofluidBlobImage {
                 // Squircle coverage.
                 let qx = abs(fx - cx0) - (half - cornerR)
                 let qy = abs(fy - cy0) - (half - cornerR)
-                let outside = (pow(max(qx, 0), 2) + pow(max(qy, 0), 2)).squareRoot()
+                let outside =
+                    (pow(max(qx, 0), 2) + pow(max(qy, 0), 2)).squareRoot()
                     + min(max(qx, qy), 0) - cornerR
                 let coverage = smoothstep(1.0, -1.0, outside)
 
@@ -172,9 +176,11 @@ enum FerrofluidBlobImage {
                     let cy = (fy - cy0) / half
 
                     // Distance to the N skeleton (three strokes).
-                    let d = min(sdSegment(cx, cy, lX, botY, lX, topY),
-                                min(sdSegment(cx, cy, lX, topY, rX, botY),
-                                    sdSegment(cx, cy, rX, botY, rX, topY)))
+                    let d = min(
+                        sdSegment(cx, cy, lX, botY, lX, topY),
+                        min(
+                            sdSegment(cx, cy, lX, topY, rX, botY),
+                            sdSegment(cx, cy, rX, botY, rX, topY)))
                     let sdN = d - strokeW
 
                     // Ferrofluid: organic liquid spikes grown along the edge.
@@ -206,12 +212,13 @@ enum FerrofluidBlobImage {
 
     private static func renderBadge(pixels n: Int) -> CGImage {
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8,
-                            bytesPerRow: n * 4, space: space,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let ctx = CGContext(
+            data: nil, width: n, height: n, bitsPerComponent: 8,
+            bytesPerRow: n * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let ptr = ctx.data!.bindMemory(to: UInt8.self, capacity: n * n * 4)
         let S = Double(n)
-        let uvScale = 1.6  // fill the disc with the blob
+        let uvScale = 1.6 // fill the disc with the blob
 
         for y in 0..<n {
             for x in 0..<n {
@@ -225,7 +232,7 @@ enum FerrofluidBlobImage {
                 var lum = 0.0, alpha = 0.0
                 if disc > 0 {
                     var base = 0.97
-                    base -= smoothstep(0.82, 1.0, dist) * 0.10   // chamber rim shade
+                    base -= smoothstep(0.82, 1.0, dist) * 0.10 // chamber rim shade
                     let k = ink(cx * uvScale, cy * uvScale)
                     lum = base * (1 - k) + 0.04 * k
                     alpha = disc
@@ -244,17 +251,18 @@ enum FerrofluidBlobImage {
 
     private static func renderSpectrumGlyph(pixels n: Int) -> CGImage {
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8,
-                            bytesPerRow: n * 4, space: space,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let ctx = CGContext(
+            data: nil, width: n, height: n, bitsPerComponent: 8,
+            bytesPerRow: n * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let ptr = ctx.data!.bindMemory(to: UInt8.self, capacity: n * n * 4)
         let size = Double(n)
         let bars: [(x: Double, halfHeight: Double, radius: Double)] = [
             (-0.72, 0.18, 0.11),
             (-0.36, 0.42, 0.11),
-            ( 0.00, 0.68, 0.12),
-            ( 0.36, 0.50, 0.11),
-            ( 0.72, 0.27, 0.11),
+            (0.00, 0.68, 0.12),
+            (0.36, 0.50, 0.11),
+            (0.72, 0.27, 0.11)
         ]
 
         for y in 0..<n {

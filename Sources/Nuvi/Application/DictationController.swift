@@ -95,7 +95,8 @@ struct LiveTranscriptAssembler: Equatable {
         }
 
         if !committed.isEmpty,
-           let remainder = Self.remainder(of: incoming, after: committed) {
+            let remainder = Self.remainder(of: incoming, after: committed)
+        {
             // Cumulative engine: it repeated the protected prefix and revised
             // only the tail. An empty tail is a temporary contraction, not a
             // command to delete the current provisional text.
@@ -162,7 +163,10 @@ struct LiveTranscriptAssembler: Equatable {
         let tail = aggregate.dropFirst(prefix.count)
         // "No" is not a settled prefix of "Nosotros": never split a word.
         if let last = prefix.last, let next = tail.first,
-           last.isLetter || last.isNumber, next.isLetter || next.isNumber { return nil }
+            last.isLetter || last.isNumber, next.isLetter || next.isNumber
+        {
+            return nil
+        }
         return cleaned(String(tail))
     }
 
@@ -303,36 +307,38 @@ public final class DictationController: ObservableObject {
     private var captureWasInterrupted = false
     private var silenceStopTask: Task<Void, Never>?
 
-    public convenience init(audio: AudioCapturing,
-                            engine: TranscriptionEngine,
-                            history: HistoryStore,
-                            vocabulary: VocabularyStore,
-                            modes: ModesStore,
-                            textInjector: TextInserting = SystemTextInjector(),
-                            liveTextInjector: LiveTextInserting? = nil,
-                            textTranslator: TextTranslating = PassthroughTextTranslator(),
-                            translationTarget: @escaping () -> TranslationTarget = {
-                                SettingsStore.shared.translationTarget
-                            },
-                            deliveryMode: @escaping () -> DictationDeliveryMode = {
-                                SettingsStore.shared.dictationDeliveryMode
-                            },
-                            silenceDetectionEnabled: @escaping () -> Bool = {
-                                SettingsStore.shared.silenceDetectionEnabled
-                            },
-                            silenceDurationThreshold: @escaping () -> TimeInterval = {
-                                SettingsStore.shared.silenceDurationThreshold
-                            },
-                            duckAudioDuringDictation: @escaping () -> Bool = {
-                                SettingsStore.shared.duckAudioDuringDictation
-                            },
-                            audioInput: @escaping () -> AudioInputSelection = {
-                                SettingsStore.shared.audioInput
-                            },
-                            listeningTimer: @escaping () -> ListeningTimer = {
-                                SettingsStore.shared.listeningTimer
-                            },
-                            engineConfigurationID: String? = nil) {
+    public convenience init(
+        audio: AudioCapturing,
+        engine: TranscriptionEngine,
+        history: HistoryStore,
+        vocabulary: VocabularyStore,
+        modes: ModesStore,
+        textInjector: TextInserting = SystemTextInjector(),
+        liveTextInjector: LiveTextInserting? = nil,
+        textTranslator: TextTranslating = PassthroughTextTranslator(),
+        translationTarget: @escaping () -> TranslationTarget = {
+            SettingsStore.shared.translationTarget
+        },
+        deliveryMode: @escaping () -> DictationDeliveryMode = {
+            SettingsStore.shared.dictationDeliveryMode
+        },
+        silenceDetectionEnabled: @escaping () -> Bool = {
+            SettingsStore.shared.silenceDetectionEnabled
+        },
+        silenceDurationThreshold: @escaping () -> TimeInterval = {
+            SettingsStore.shared.silenceDurationThreshold
+        },
+        duckAudioDuringDictation: @escaping () -> Bool = {
+            SettingsStore.shared.duckAudioDuringDictation
+        },
+        audioInput: @escaping () -> AudioInputSelection = {
+            SettingsStore.shared.audioInput
+        },
+        listeningTimer: @escaping () -> ListeningTimer = {
+            SettingsStore.shared.listeningTimer
+        },
+        engineConfigurationID: String? = nil
+    ) {
         self.init(
             audio: audio,
             engine: engine,
@@ -354,37 +360,39 @@ public final class DictationController: ObservableObject {
         )
     }
 
-    init(audio: AudioCapturing,
-         engine: TranscriptionEngine,
-         history: HistoryStore,
-         vocabulary: VocabularyStore,
-         modes: ModesStore,
-         textInjector: TextInserting,
-         liveTextInjector: LiveTextInserting? = nil,
-         textTranslator: TextTranslating = PassthroughTextTranslator(),
-         translationTarget: @escaping () -> TranslationTarget = {
-             SettingsStore.shared.translationTarget
-         },
-         deliveryMode: @escaping () -> DictationDeliveryMode = {
-             SettingsStore.shared.dictationDeliveryMode
-         },
-         silenceDetectionEnabled: @escaping () -> Bool = {
-             SettingsStore.shared.silenceDetectionEnabled
-         },
-         silenceDurationThreshold: @escaping () -> TimeInterval = {
-             SettingsStore.shared.silenceDurationThreshold
-         },
-         duckAudioDuringDictation: @escaping () -> Bool = {
-             SettingsStore.shared.duckAudioDuringDictation
-         },
-         audioInput: @escaping () -> AudioInputSelection = {
-             SettingsStore.shared.audioInput
-         },
-         listeningTimer: @escaping () -> ListeningTimer = {
-             SettingsStore.shared.listeningTimer
-         },
-         engineConfigurationID: String?,
-         completionScheduler: CompletionFeedbackScheduling) {
+    init(
+        audio: AudioCapturing,
+        engine: TranscriptionEngine,
+        history: HistoryStore,
+        vocabulary: VocabularyStore,
+        modes: ModesStore,
+        textInjector: TextInserting,
+        liveTextInjector: LiveTextInserting? = nil,
+        textTranslator: TextTranslating = PassthroughTextTranslator(),
+        translationTarget: @escaping () -> TranslationTarget = {
+            SettingsStore.shared.translationTarget
+        },
+        deliveryMode: @escaping () -> DictationDeliveryMode = {
+            SettingsStore.shared.dictationDeliveryMode
+        },
+        silenceDetectionEnabled: @escaping () -> Bool = {
+            SettingsStore.shared.silenceDetectionEnabled
+        },
+        silenceDurationThreshold: @escaping () -> TimeInterval = {
+            SettingsStore.shared.silenceDurationThreshold
+        },
+        duckAudioDuringDictation: @escaping () -> Bool = {
+            SettingsStore.shared.duckAudioDuringDictation
+        },
+        audioInput: @escaping () -> AudioInputSelection = {
+            SettingsStore.shared.audioInput
+        },
+        listeningTimer: @escaping () -> ListeningTimer = {
+            SettingsStore.shared.listeningTimer
+        },
+        engineConfigurationID: String?,
+        completionScheduler: CompletionFeedbackScheduling
+    ) {
         self.audio = audio
         self.audioControl = SerialAudioCaptureControl(capture: audio)
         self.engine = engine
@@ -944,9 +952,10 @@ public final class DictationController: ObservableObject {
             after: CompletionFeedback.duration
         ) { [weak self] in
             guard let self,
-                  self.completionToken == token,
-                  self.session == nil,
-                  self.state == completionState else { return }
+                self.completionToken == token,
+                self.session == nil,
+                self.state == completionState
+            else { return }
             self.completionCancellation = nil
             self.completionToken = nil
             self.state = .idle

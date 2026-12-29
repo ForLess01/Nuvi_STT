@@ -157,8 +157,9 @@ final class OutputAudioDuckerTests: XCTestCase {
 
         ducker.restore()
         try? await Task.sleep(nanoseconds: 20_000_000)
-        XCTAssertEqual(fake.volumeByDevice[86] ?? -1, 0.65, accuracy: 0.001,
-                       "Manual user volume change during dictation must never be overwritten")
+        XCTAssertEqual(
+            fake.volumeByDevice[86] ?? -1, 0.65, accuracy: 0.001,
+            "Manual user volume change during dictation must never be overwritten")
     }
 
     func testInterruptedRestorePreservesTrueOriginalVolumeAcrossRapidPTT() async {
@@ -193,8 +194,9 @@ final class OutputAudioDuckerTests: XCTestCase {
         await waitUntil { abs((fake.volumeByDevice[86] ?? 1) - 0.20) < 0.001 }
 
         ducker.restoreImmediately()
-        XCTAssertEqual(fake.volumeByDevice[86] ?? -1, 0.80, accuracy: 0.001,
-                       "Rapid second PTT must preserve the true 0.80 original level without drift")
+        XCTAssertEqual(
+            fake.volumeByDevice[86] ?? -1, 0.80, accuracy: 0.001,
+            "Rapid second PTT must preserve the true 0.80 original level without drift")
     }
 
     func testUnsettableMutedOrVeryLowVolumeOutputIsSafelyIgnored() async {
@@ -273,8 +275,9 @@ final class OutputAudioDuckerTests: XCTestCase {
         )
 
         _ = try service.start(configuration: AudioCaptureConfiguration(duckOtherAudio: true))
-        XCTAssertEqual(factory.requestedConfigurations, [AudioCaptureConfiguration(duckOtherAudio: false)],
-                       "Smooth volume ducking must open fast HAL capture instead of slow VPIO")
+        XCTAssertEqual(
+            factory.requestedConfigurations, [AudioCaptureConfiguration(duckOtherAudio: false)],
+            "Smooth volume ducking must open fast HAL capture instead of slow VPIO")
         service.stop()
         ducker.restoreImmediately()
     }

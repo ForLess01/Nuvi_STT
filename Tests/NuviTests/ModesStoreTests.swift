@@ -25,11 +25,12 @@ final class ModesStoreTests: XCTestCase {
         XCTAssertEqual(store.activeModeID, store.modes[0].id)
         let vocabulary = VocabularyStore()
         let heard = "Hola, Ana. Nos vemos a las 5."
-        XCTAssertEqual(store.modes.map { mode in
-            var mode = mode
-            mode.useVocabulary = false
-            return mode.transform(heard, vocabulary: vocabulary)
-        }, [heard, "Hola, Ana. Nos vemos a las 5", "hola, ana. nos vemos a las 5", "- " + heard, "HOLA, ANA. NOS VEMOS A LAS 5."])
+        XCTAssertEqual(
+            store.modes.map { mode in
+                var mode = mode
+                mode.useVocabulary = false
+                return mode.transform(heard, vocabulary: vocabulary)
+            }, [heard, "Hola, Ana. Nos vemos a las 5", "hola, ana. nos vemos a las 5", "- " + heard, "HOLA, ANA. NOS VEMOS A LAS 5."])
 
         XCTAssertEqual(try savedModes(), store.modes, "Saved at once, so the next launch finds the same ones")
         XCTAssertEqual(ModesStore(defaults: defaults, language: .english).modes, store.modes)
@@ -93,8 +94,9 @@ final class ModesStoreTests: XCTestCase {
         XCTAssertEqual(summary(Mode(), .spanish), "Tal como lo dices")
         XCTAssertEqual(summary(Mode(dropsFinalPeriod: true), .spanish), "Sin punto final")
         XCTAssertEqual(summary(Mode(formatting: .lowercase, dropsFinalPeriod: true), .spanish), "minúsculas, sin punto final")
-        XCTAssertEqual(summary(Mode(formatting: .uppercase, prefix: "- ", suffix: "\n", useVocabulary: false)),
-                       "UPPERCASE, starts with “-”, ends with a new line, no vocabulary")
+        XCTAssertEqual(
+            summary(Mode(formatting: .uppercase, prefix: "- ", suffix: "\n", useVocabulary: false)),
+            "UPPERCASE, starts with “-”, ends with a new line, no vocabulary")
     }
 
     // MARK: Store

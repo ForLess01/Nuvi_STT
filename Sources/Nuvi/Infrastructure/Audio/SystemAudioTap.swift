@@ -72,10 +72,12 @@ internal final class SystemAudioTap: SystemAudioInput, @unchecked Sendable {
             kAudioAggregateDeviceIsPrivateKey: true,
             // Otherwise nothing arrives, not even silence, until some app plays a sound.
             kAudioAggregateDeviceTapAutoStartKey: false,
-            kAudioAggregateDeviceTapListKey: [[
-                kAudioSubTapUIDKey: description.uuid.uuidString,
-                kAudioSubTapDriftCompensationKey: true
-            ]]
+            kAudioAggregateDeviceTapListKey: [
+                [
+                    kAudioSubTapUIDKey: description.uuid.uuidString,
+                    kAudioSubTapDriftCompensationKey: true
+                ]
+            ]
         ]
         let status = AudioHardwareCreateAggregateDevice(device as CFDictionary, &deviceID)
         guard status == noErr else {
@@ -183,9 +185,10 @@ internal final class SystemAudioTap: SystemAudioInput, @unchecked Sendable {
     }
 
     static func unavailable(_ reason: String) -> AudioCaptureError {
-        .microphoneUnavailable(tr(
-            "Nuvi could not listen to the system audio (\(reason))",
-            "Nuvi no pudo escuchar el audio del sistema (\(reason))"
-        ))
+        .microphoneUnavailable(
+            tr(
+                "Nuvi could not listen to the system audio (\(reason))",
+                "Nuvi no pudo escuchar el audio del sistema (\(reason))"
+            ))
     }
 }

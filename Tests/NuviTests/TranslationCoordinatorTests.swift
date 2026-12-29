@@ -25,17 +25,19 @@ final class TranslationCoordinatorTests: XCTestCase {
 
     func testPreparationHasSeparateBudgetThenTranslationDeadlineCancelsNativeOperation() async {
         let clock = Clock()
-        let coordinator = TranslationCoordinator(translationTimeout: 5, preparationTimeout: 60,
-                                                  scheduleTimeout: clock.schedule)
+        let coordinator = TranslationCoordinator(
+            translationTimeout: 5, preparationTimeout: 60,
+            scheduleTimeout: clock.schedule)
         let request = Task { try await coordinator.translate("Esta oración está escrita en español.", to: .englishUS) }
         await waitUntil { coordinator.configuration != nil }
         var preparation: CheckedContinuation<Void, Never>?
         var translation: CheckedContinuation<String, Never>?
         var cancellations = 0
         let operation = Task {
-            await coordinator.perform(prepare: { await withCheckedContinuation { preparation = $0 } },
-                                      translate: { _ in await withCheckedContinuation { translation = $0 } },
-                                      cancel: { cancellations += 1 })
+            await coordinator.perform(
+                prepare: { await withCheckedContinuation { preparation = $0 } },
+                translate: { _ in await withCheckedContinuation { translation = $0 } },
+                cancel: { cancellations += 1 })
         }
         await waitUntil { preparation != nil }
         XCTAssertEqual(clock.durations, [60])
@@ -58,8 +60,9 @@ final class TranslationCoordinatorTests: XCTestCase {
 
     func testUnidentifiableInputRetainsAutomaticCombinedFallback() async throws {
         let clock = Clock()
-        let coordinator = TranslationCoordinator(translationTimeout: 5, preparationTimeout: 60,
-                                                  scheduleTimeout: clock.schedule)
+        let coordinator = TranslationCoordinator(
+            translationTimeout: 5, preparationTimeout: 60,
+            scheduleTimeout: clock.schedule)
         XCTAssertNil(TranslationCoordinator.detectedSourceLanguage("12345"))
         let request = Task { try await coordinator.translate("12345", to: .englishUS) }
         await waitUntil { coordinator.configuration != nil }
@@ -82,14 +85,16 @@ final class TranslationCoordinatorTests: XCTestCase {
         var translations = 0
         var cancellations = 0
         let operation = Task {
-            await coordinator.perform(prepare: { await withCheckedContinuation { preparation = $0 } },
-                                      translate: { _ in translations += 1; return "unexpected" },
-                                      cancel: { cancellations += 1 })
+            await coordinator.perform(
+                prepare: { await withCheckedContinuation { preparation = $0 } },
+                translate: { _ in
+                    translations += 1; return "unexpected"
+                },
+                cancel: { cancellations += 1 })
         }
         await waitUntil { preparation != nil }
         request.cancel()
-        do { _ = try await request.value; XCTFail("Expected cancellation") }
-        catch { XCTAssertTrue(error is CancellationError) }
+        do { _ = try await request.value; XCTFail("Expected cancellation") } catch { XCTAssertTrue(error is CancellationError) }
         XCTAssertEqual(cancellations, 1)
         preparation?.resume()
         await operation.value
@@ -115,15 +120,15 @@ final class TranslationCoordinatorTests: XCTestCase {
         var late: CheckedContinuation<String, Never>?
         var cancellations = 0
         let operation = Task {
-            await coordinator.perform(prepare: {},
-                                      translate: { _ in await withCheckedContinuation { late = $0 } },
-                                      cancel: { cancellations += 1 })
+            await coordinator.perform(
+                prepare: {},
+                translate: { _ in await withCheckedContinuation { late = $0 } },
+                cancel: { cancellations += 1 })
         }
         await waitUntil { late != nil }
         let second = Task { try await coordinator.translate("Esta otra oración también está en español.", to: .englishUS) }
         await waitUntil { coordinator.configuration?.version != version }
-        do { _ = try await first.value; XCTFail("Expected replacement cancellation") }
-        catch { XCTAssertTrue(error is CancellationError) }
+        do { _ = try await first.value; XCTFail("Expected replacement cancellation") } catch { XCTAssertTrue(error is CancellationError) }
         XCTAssertEqual(cancellations, 1)
         late?.resume(returning: "old")
         await operation.value
@@ -143,9 +148,12 @@ final class TranslationCoordinatorTests: XCTestCase {
         var translated = false
         var cancellations = 0
         let operation = Task {
-            await coordinator.perform(prepare: { await withCheckedContinuation { preparation = $0 } },
-                                      translate: { _ in translated = true; return "unexpected" },
-                                      cancel: { cancellations += 1 })
+            await coordinator.perform(
+                prepare: { await withCheckedContinuation { preparation = $0 } },
+                translate: { _ in
+                    translated = true; return "unexpected"
+                },
+                cancel: { cancellations += 1 })
         }
         await waitUntil { preparation != nil }
         clock.callbacks[0]()

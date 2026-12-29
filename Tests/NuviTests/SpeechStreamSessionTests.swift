@@ -6,8 +6,10 @@ final class SpeechStreamSessionTests: XCTestCase {
     func testBlockedWhisperDecoderDoesNotBlockEightBufferIntake() async throws {
         let decoder = BlockingSpeechDecoder()
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream(bufferingPolicy: .bufferingOldest(8))
-        let output = SpeechStreamSessions.whisper(audio: audio, minimumSamples: 1, cadence: 1,
-                                                windowCapacity: 4, maximumSamples: 32) {
+        let output = SpeechStreamSessions.whisper(
+            audio: audio, minimumSamples: 1, cadence: 1,
+            windowCapacity: 4, maximumSamples: 32
+        ) {
             try await decoder.decode($0)
         }
         let consumer = Task { () throws -> [String] in
@@ -44,16 +46,18 @@ final class SpeechStreamSessionTests: XCTestCase {
             let (updates, continuation) = AsyncStream<Int>.makeStream()
             let consumer = Task { for await _ in updates {} }
             do {
-                let value = try await SpeechStreamSessions.withCleanup(operation: {
-                    if let failure { throw failure }
-                    return 7
-                }, cleanup: {
-                    cleanups += 1
-                    continuation.finish()
-                    consumer.cancel()
-                    await consumer.value
-                    consumerJoined = true
-                })
+                let value = try await SpeechStreamSessions.withCleanup(
+                    operation: {
+                        if let failure { throw failure }
+                        return 7
+                    },
+                    cleanup: {
+                        cleanups += 1
+                        continuation.finish()
+                        consumer.cancel()
+                        await consumer.value
+                        consumerJoined = true
+                    })
                 XCTAssertNil(failure)
                 XCTAssertEqual(value, 7)
             } catch {
@@ -73,8 +77,10 @@ final class SpeechStreamSessionTests: XCTestCase {
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream(bufferingPolicy: .bufferingOldest(8))
         for value in 0...4 { input.yield(makeBuffer(Float(value))) }
         input.finish()
-        let output = SpeechStreamSessions.whisper(audio: audio, minimumSamples: 10, cadence: 1,
-                                                 windowCapacity: 2, maximumSamples: 4) { samples in
+        let output = SpeechStreamSessions.whisper(
+            audio: audio, minimumSamples: 10, cadence: 1,
+            windowCapacity: 2, maximumSamples: 4
+        ) { samples in
             samples.map { "\(Int($0))" }.joined(separator: " ")
         }
         let final = try await finalText(output)
@@ -176,8 +182,10 @@ final class SpeechStreamSessionTests: XCTestCase {
     }
 
     func testASentenceLongerThanASegmentIsJoinedWithoutACapitalLetter() {
-        let words = [HeardWord(text: "Uno", start: 10, end: 12), HeardWord(text: "dos,", start: 40, end: 42),
-                     HeardWord(text: "tres", start: 60, end: 62), HeardWord(text: "cua", start: 95, end: 96)]
+        let words = [
+            HeardWord(text: "Uno", start: 10, end: 12), HeardWord(text: "dos,", start: 40, end: 42),
+            HeardWord(text: "tres", start: 60, end: 62), HeardWord(text: "cua", start: 95, end: 96)
+        ]
         var transcript = SegmentedTranscript()
         _ = transcript.close(words, in: [Float](repeating: 0, count: 100), keeping: 10)
         XCTAssertEqual(
@@ -212,10 +220,13 @@ final class SpeechStreamSessionTests: XCTestCase {
         let (audio, input) = AsyncStream<AVAudioPCMBuffer>.makeStream()
         input.finish()
         do {
-            for try await _ in SpeechStreamSessions.whisper(audio: audio, cadence: 1, decode: { _ in
-                XCTFail("Empty audio must not reach decoder")
-                return ""
-            }) {}
+            for try await _ in SpeechStreamSessions.whisper(
+                audio: audio, cadence: 1,
+                decode: { _ in
+                    XCTFail("Empty audio must not reach decoder")
+                    return ""
+                })
+            {}
             XCTFail("Expected no audio error")
         } catch {
             XCTAssertEqual(error as? NuviError, .noAudioReceived)
@@ -227,13 +238,15 @@ final class SpeechStreamSessionTests: XCTestCase {
         let probe = CleanupProbe()
         let (input, continuation) = AsyncStream<Int>.makeStream()
         let task = Task {
-            try await SpeechStreamSessions.withCleanup(operation: {
-                started.fulfill()
-                for await _ in input {}
-                try Task.checkCancellation()
-            }, cleanup: {
-                await probe.cleaned()
-            })
+            try await SpeechStreamSessions.withCleanup(
+                operation: {
+                    started.fulfill()
+                    for await _ in input {}
+                    try Task.checkCancellation()
+                },
+                cleanup: {
+                    await probe.cleaned()
+                })
         }
         await fulfillment(of: [started], timeout: 2)
         task.cancel()
@@ -277,8 +290,9 @@ private actor SampleCounts {
 }
 
 private func makeBuffer(_ value: Float) -> sending AVAudioPCMBuffer {
-    let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000,
-                              channels: 1, interleaved: false)!
+    let format = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32, sampleRate: 16_000,
+        channels: 1, interleaved: false)!
     let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1)!
     buffer.frameLength = 1
     buffer.floatChannelData![0][0] = value

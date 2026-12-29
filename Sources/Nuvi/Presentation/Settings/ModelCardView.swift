@@ -27,15 +27,17 @@ struct ModelMetric: Identifiable, Equatable {
         }
         func accuracy(_ title: String, _ path: KeyPath<AppModel, Double?>) -> ModelMetric {
             guard let errors = model[keyPath: path] else {
-                return ModelMetric(title: title, value: text("Not supported", "No lo entiende"), fraction: 0, isBest: false,
-                                   explanation: text("This model does not know this language.", "Este modelo no conoce este idioma."))
+                return ModelMetric(
+                    title: title, value: text("Not supported", "No lo entiende"), fraction: 0, isBest: false,
+                    explanation: text("This model does not know this language.", "Este modelo no conoce este idioma."))
             }
             let right = number(100 - errors, digits: 1)
             return ModelMetric(
                 title: title, value: text("\(right)%", "\(right) %"), fraction: 1 - errors / 100,
                 isBest: offered.compactMap { $0[keyPath: path] }.allSatisfy { errors <= $0 },
-                explanation: text("Out of 100 words, it gets \(number(errors, digits: 1)) wrong.",
-                                  "De cada 100 palabras, se equivoca en \(number(errors, digits: 1)).")
+                explanation: text(
+                    "Out of 100 words, it gets \(number(errors, digits: 1)) wrong.",
+                    "De cada 100 palabras, se equivoca en \(number(errors, digits: 1)).")
             )
         }
         func wait(_ speed: Double) -> String { number(10 / speed, digits: 10 / speed < 0.095 ? 2 : 1) + " s" }
@@ -48,8 +50,9 @@ struct ModelMetric: Identifiable, Equatable {
                 title: text("Time for 10 s of speech", "Tiempo para 10 s de voz"), value: wait(speed),
                 fraction: min(1, speed / fastest),
                 isBest: speed >= fastest || wait(speed) == wait(fastest), // the same, for whoever reads it
-                explanation: text("How long it takes to transcribe 10 seconds of speech.",
-                                  "Lo que tarda en transcribir 10 segundos de voz.")
+                explanation: text(
+                    "How long it takes to transcribe 10 seconds of speech.",
+                    "Lo que tarda en transcribir 10 segundos de voz.")
             )
         ]
     }
@@ -76,7 +79,7 @@ struct ModelCardView: View {
     private var isWhisper: Bool { model.engine == .whisperKit }
     private var accentColor: Color { NuviPalette.lavender }
     private var familyLabel: String { isWhisper ? "Whisper" : "Parakeet" }
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             // Cabecera: Icono, Nombre, Estado Oficial
@@ -117,22 +120,22 @@ struct ModelCardView: View {
                                 .cornerRadius(4)
                         }
                     }
-                    
+
                     Text(model.localizedDesc(spanish: loc.language == .spanish))
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                
+
                 Spacer()
-                
+
                 // Botón interactivo
                 actionButton
             }
-            
+
             Rectangle().fill(NuviTheme.separator).frame(height: 1)
-            
+
             if !metrics.isEmpty {
                 VStack(spacing: 10) {
                     ForEach(metrics) { metricRow($0) }
@@ -158,7 +161,10 @@ struct ModelCardView: View {
                     .alert(isPresented: $showDeleteConfirmation) {
                         Alert(
                             title: Text(tr("Delete model?", "¿Eliminar modelo?")),
-                            message: Text(tr("Remove '\(model.name)' from local storage?", "¿Seguro que quieres eliminar el modelo '\(model.name)' del almacenamiento local?")),
+                            message: Text(
+                                tr(
+                                    "Remove '\(model.name)' from local storage?",
+                                    "¿Seguro que quieres eliminar el modelo '\(model.name)' del almacenamiento local?")),
                             primaryButton: .destructive(Text(tr("Delete", "Eliminar"))) {
                                 onDelete()
                             },
@@ -177,7 +183,7 @@ struct ModelCardView: View {
                 .strokeBorder(isActive ? NuviPalette.lavender.opacity(0.5) : NuviTheme.cardStroke, lineWidth: 1)
         )
     }
-    
+
     // Botón de acción contextual
     @ViewBuilder
     private var actionButton: some View {
@@ -229,7 +235,8 @@ struct ModelCardView: View {
                 .buttonStyle(.plain)
                 .help(tr("Cancel download", "Cancelar descarga"))
                 .accessibilityLabel(tr("Cancel download", "Cancelar descarga"))
-                .accessibilityHint(tr("Stop this operation; cached partial files are kept.", "Detener esta operación; se conservan los archivos parciales en caché."))
+                .accessibilityHint(
+                    tr("Stop this operation; cached partial files are kept.", "Detener esta operación; se conservan los archivos parciales en caché."))
             }
         } else if isDownloaded {
             if isActive {
@@ -272,7 +279,7 @@ struct ModelCardView: View {
             .buttonStyle(.plain)
         }
     }
-    
+
     private func metricRow(_ metric: ModelMetric) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
@@ -310,9 +317,11 @@ struct ModelCardView: View {
     }
 
     private var requirements: String {
-        var parts = [model.languages == 1
-            ? tr("English only", "Solo inglés")
-            : tr("\(model.languages) languages", "\(model.languages) idiomas")]
+        var parts = [
+            model.languages == 1
+                ? tr("English only", "Solo inglés")
+                : tr("\(model.languages) languages", "\(model.languages) idiomas")
+        ]
         parts.append(tr("\(formatBytes(model.sizeBytes)) on disk", "\(formatBytes(model.sizeBytes)) en disco"))
         if let ram = model.ramBytes { parts.append(tr("\(formatBytes(ram)) of memory", "\(formatBytes(ram)) de memoria")) }
         return parts.joined(separator: "  •  ")
@@ -331,7 +340,7 @@ struct ModelCardView: View {
 // Circular progress indicator para descargas
 struct CircularProgressView: View {
     let progress: Double
-    
+
     var body: some View {
         ZStack {
             Circle()

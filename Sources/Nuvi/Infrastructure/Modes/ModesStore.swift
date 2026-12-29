@@ -33,14 +33,16 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
     /// Takes the period off the end, as people write in a chat.
     public var dropsFinalPeriod: Bool
 
-    public init(id: UUID = UUID(),
-                name: String = "New mode",
-                formatting: TextFormatting = .none,
-                prefix: String = "",
-                suffix: String = "",
-                useVocabulary: Bool = true,
-                autoActivateBundleID: String? = nil,
-                dropsFinalPeriod: Bool = false) {
+    public init(
+        id: UUID = UUID(),
+        name: String = "New mode",
+        formatting: TextFormatting = .none,
+        prefix: String = "",
+        suffix: String = "",
+        useVocabulary: Bool = true,
+        autoActivateBundleID: String? = nil,
+        dropsFinalPeriod: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.formatting = formatting
@@ -153,8 +155,9 @@ public final class ModesStore: ObservableObject {
         let saved = defaults.data(forKey: "nuvi.modes")
         var isReadable = saved == nil
         if let saved,
-           let decoded = try? JSONDecoder().decode([Mode].self, from: saved),
-           !decoded.isEmpty {
+            let decoded = try? JSONDecoder().decode([Mode].self, from: saved),
+            !decoded.isEmpty
+        {
             loadedModes = decoded
             isReadable = true
         } else {
@@ -162,7 +165,8 @@ public final class ModesStore: ObservableObject {
         }
 
         // Once, and only to somebody who never made or changed a mode.
-        let addsStarters = isReadable && !defaults.bool(forKey: "nuvi.modes.starters")
+        let addsStarters =
+            isReadable && !defaults.bool(forKey: "nuvi.modes.starters")
             && loadedModes == [Mode(id: loadedModes[0].id, name: Mode.default.name)]
         if addsStarters {
             var starters = Mode.starters(in: language)
@@ -172,8 +176,9 @@ public final class ModesStore: ObservableObject {
 
         let active: UUID
         if let raw = defaults.string(forKey: "nuvi.activeMode"),
-           let id = UUID(uuidString: raw),
-           loadedModes.contains(where: { $0.id == id }) {
+            let id = UUID(uuidString: raw),
+            loadedModes.contains(where: { $0.id == id })
+        {
             active = id
         } else {
             active = loadedModes[0].id
@@ -197,7 +202,8 @@ public final class ModesStore: ObservableObject {
     /// otherwise the manually-selected active mode.
     public func effectiveMode(frontmostBundleID: String?) -> Mode {
         if let bundleID = frontmostBundleID,
-           let bound = modes.first(where: { $0.autoActivateBundleID == bundleID }) {
+            let bound = modes.first(where: { $0.autoActivateBundleID == bundleID })
+        {
             return bound
         }
         return activeMode

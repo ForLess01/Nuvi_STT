@@ -47,18 +47,18 @@ public enum FerrofluidStyle: String, Codable, CaseIterable, Identifiable, Sendab
 /// Tunable look of the ferrofluid. These map 1:1 to shader uniforms, so the
 /// Settings controls adjust the render in real time.
 public struct FerrofluidSettings: Codable, Sendable, Equatable {
-    public var coreSize: Float    // resting blob radius
-    public var reach: Float       // how far spikes extend with audio
-    public var spikiness: Float   // spike sharpness (power curve)
-    public var viscosity: Float   // edge softness (lower = crisper liquid)
-    public var speed: Float       // animation speed
-    public var spikeCount: Float  // number of angular fingers
+    public var coreSize: Float // resting blob radius
+    public var reach: Float // how far spikes extend with audio
+    public var spikiness: Float // spike sharpness (power curve)
+    public var viscosity: Float // edge softness (lower = crisper liquid)
+    public var speed: Float // animation speed
+    public var spikeCount: Float // number of angular fingers
     public var sensitivity: Float // master audio responsiveness multiplier (0.2...3.0)
-    public var coreSensitivity: Float    // core acoustic expansion & breathing reactivity (0.2...3.0)
+    public var coreSensitivity: Float // core acoustic expansion & breathing reactivity (0.2...3.0)
     public var dropletSensitivity: Float // satellite droplet ejection & stretch reactivity (0.2...3.0)
-    public var style: FerrofluidStyle     // organic liquid or magnetic spikes
-    public var fluidColor: RGBColor       // the liquid ink
-    public var backgroundColor: RGBColor  // the chamber behind it
+    public var style: FerrofluidStyle // organic liquid or magnetic spikes
+    public var fluidColor: RGBColor // the liquid ink
+    public var backgroundColor: RGBColor // the chamber behind it
 
     // Decodes older persisted data (before colors existed) by defaulting the
     // color fields, so a saved look never fails to load.
@@ -67,13 +67,15 @@ public struct FerrofluidSettings: Codable, Sendable, Equatable {
         case sensitivity, coreSensitivity, dropletSensitivity, style, fluidColor, backgroundColor
     }
 
-    public init(coreSize: Float, reach: Float, spikiness: Float, viscosity: Float,
-                speed: Float, spikeCount: Float, sensitivity: Float = 1.0,
-                coreSensitivity: Float = 1.0,
-                dropletSensitivity: Float = 1.0,
-                style: FerrofluidStyle = .organic,
-                fluidColor: RGBColor = .nuviCharcoal,
-                backgroundColor: RGBColor = .nuviSoftWhite) {
+    public init(
+        coreSize: Float, reach: Float, spikiness: Float, viscosity: Float,
+        speed: Float, spikeCount: Float, sensitivity: Float = 1.0,
+        coreSensitivity: Float = 1.0,
+        dropletSensitivity: Float = 1.0,
+        style: FerrofluidStyle = .organic,
+        fluidColor: RGBColor = .nuviCharcoal,
+        backgroundColor: RGBColor = .nuviSoftWhite
+    ) {
         self.coreSize = coreSize
         self.reach = reach
         self.spikiness = spikiness
@@ -100,9 +102,11 @@ public struct FerrofluidSettings: Codable, Sendable, Equatable {
         coreSensitivity = try c.decodeIfPresent(Float.self, forKey: .coreSensitivity) ?? 1.0
         dropletSensitivity = try c.decodeIfPresent(Float.self, forKey: .dropletSensitivity) ?? 1.0
         style = try c.decodeIfPresent(FerrofluidStyle.self, forKey: .style) ?? .organic
-        fluidColor = (try c.decodeIfPresent(RGBColor.self, forKey: .fluidColor) ?? .nuviCharcoal)
+        fluidColor =
+            (try c.decodeIfPresent(RGBColor.self, forKey: .fluidColor) ?? .nuviCharcoal)
             .nearestNuviPaletteColor
-        backgroundColor = (try c.decodeIfPresent(RGBColor.self, forKey: .backgroundColor) ?? .nuviSoftWhite)
+        backgroundColor =
+            (try c.decodeIfPresent(RGBColor.self, forKey: .backgroundColor) ?? .nuviSoftWhite)
             .nearestNuviPaletteColor
     }
 
@@ -134,18 +138,26 @@ public extension FerrofluidSettings {
     /// finished look, not just a palette swap.
     static let presets: [FerrofluidPreset] = [
         FerrofluidPreset(name: "Classic", settings: .default),
-        FerrofluidPreset(name: "Night", settings: FerrofluidSettings(
-            coreSize: 0.18, reach: 0.62, spikiness: 1.8, viscosity: 0.028, speed: 0.95, spikeCount: 7,
-            fluidColor: .nuviSoftWhite, backgroundColor: .nuviCharcoal)),
-        FerrofluidPreset(name: "Lavender", settings: FerrofluidSettings(
-            coreSize: 0.15, reach: 0.85, spikiness: 3.0, viscosity: 0.030, speed: 1.30, spikeCount: 9,
-            fluidColor: .nuviLavender, backgroundColor: .nuviCharcoal)),
-        FerrofluidPreset(name: "Ink", settings: FerrofluidSettings(
-            coreSize: 0.17, reach: 0.78, spikiness: 2.6, viscosity: 0.040, speed: 1.05, spikeCount: 8,
-            fluidColor: .nuviCharcoal, backgroundColor: .nuviLavender)),
-        FerrofluidPreset(name: "Halo", settings: FerrofluidSettings(
-            coreSize: 0.16, reach: 0.80, spikiness: 2.2, viscosity: 0.034, speed: 1.15, spikeCount: 8,
-            fluidColor: .nuviLavender, backgroundColor: .nuviSoftWhite))
+        FerrofluidPreset(
+            name: "Night",
+            settings: FerrofluidSettings(
+                coreSize: 0.18, reach: 0.62, spikiness: 1.8, viscosity: 0.028, speed: 0.95, spikeCount: 7,
+                fluidColor: .nuviSoftWhite, backgroundColor: .nuviCharcoal)),
+        FerrofluidPreset(
+            name: "Lavender",
+            settings: FerrofluidSettings(
+                coreSize: 0.15, reach: 0.85, spikiness: 3.0, viscosity: 0.030, speed: 1.30, spikeCount: 9,
+                fluidColor: .nuviLavender, backgroundColor: .nuviCharcoal)),
+        FerrofluidPreset(
+            name: "Ink",
+            settings: FerrofluidSettings(
+                coreSize: 0.17, reach: 0.78, spikiness: 2.6, viscosity: 0.040, speed: 1.05, spikeCount: 8,
+                fluidColor: .nuviCharcoal, backgroundColor: .nuviLavender)),
+        FerrofluidPreset(
+            name: "Halo",
+            settings: FerrofluidSettings(
+                coreSize: 0.16, reach: 0.80, spikiness: 2.2, viscosity: 0.034, speed: 1.15, spikeCount: 8,
+                fluidColor: .nuviLavender, backgroundColor: .nuviSoftWhite))
     ]
 }
 
@@ -164,7 +176,8 @@ public final class FerrofluidSettingsStore: ObservableObject {
 
     public init() {
         if let data = UserDefaults.standard.data(forKey: key),
-           let decoded = try? JSONDecoder().decode(FerrofluidSettings.self, from: data) {
+            let decoded = try? JSONDecoder().decode(FerrofluidSettings.self, from: data)
+        {
             settings = decoded
         } else {
             settings = .default

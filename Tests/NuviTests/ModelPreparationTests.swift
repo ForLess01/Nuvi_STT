@@ -7,8 +7,9 @@ import WhisperKit
 @MainActor
 final class ModelPreparationTests: XCTestCase {
     private var model: AppModel {
-        AppModel(id: "openai_whisper-test", name: "Test", desc: "Fixture", engine: .whisperKit,
-                 sizeBytes: 1, ramBytes: 1, icon: "waveform")
+        AppModel(
+            id: "openai_whisper-test", name: "Test", desc: "Fixture", engine: .whisperKit,
+            sizeBytes: 1, ramBytes: 1, icon: "waveform")
     }
 
     func testAutomaticAcquisitionCoalescesAndReturnsIndependentReadSnapshot() async throws {
@@ -16,7 +17,8 @@ final class ModelPreparationTests: XCTestCase {
         let began = expectation(description: "Provider started")
         let release = PreparationSignal()
         var calls = 0
-        let service = ModelDownloadService(testingCatalog: [model], modelDownloadBase: root,
+        let service = ModelDownloadService(
+            testingCatalog: [model], modelDownloadBase: root,
             stagedDownloadOperation: { model, base, _ in
                 calls += 1
                 began.fulfill()
@@ -42,7 +44,8 @@ final class ModelPreparationTests: XCTestCase {
     func testReadSnapshotIsReusedAndRemovedAfterLastOwnerReleasesIt() async throws {
         let root = temporaryRoot()
         _ = try Self.writeModel(model, base: root)
-        let service = ModelDownloadService(testingCatalog: [model], modelDownloadBase: root,
+        let service = ModelDownloadService(
+            testingCatalog: [model], modelDownloadBase: root,
             stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload })
         var first: ModelReadSnapshot? = try await service.prepareModelSnapshot(modelId: model.id)
         var second: ModelReadSnapshot? = try await service.prepareModelSnapshot(modelId: model.id)
@@ -60,7 +63,8 @@ final class ModelPreparationTests: XCTestCase {
         let canonical = try Self.writeModel(model, base: root)
         let copying = expectation(description: "Copy owns canonical read")
         let release = DispatchSemaphore(value: 0)
-        let service = ModelDownloadService(testingCatalog: [model], modelDownloadBase: root,
+        let service = ModelDownloadService(
+            testingCatalog: [model], modelDownloadBase: root,
             stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload },
             snapshotCopyOperation: { source, destination in
                 copying.fulfill()
@@ -73,9 +77,9 @@ final class ModelPreparationTests: XCTestCase {
         for _ in 0..<100 { await Task.yield() }
         XCTAssertTrue(FileManager.default.fileExists(atPath: canonical.path))
         release.signal()
-        do { _ = try await preparation.value; XCTFail("Deletion must invalidate the pending preparation") }
-        catch is CancellationError {}
-        catch { XCTFail("Unexpected error: \(error)") }
+        do { _ = try await preparation.value; XCTFail("Deletion must invalidate the pending preparation") } catch is CancellationError {} catch {
+            XCTFail("Unexpected error: \(error)")
+        }
         await waitUntil { !FileManager.default.fileExists(atPath: canonical.path) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: canonical.path))
     }
@@ -84,7 +88,8 @@ final class ModelPreparationTests: XCTestCase {
         let root = temporaryRoot()
         let canonical = try Self.writeModel(model, base: root)
         let before = try Data(contentsOf: canonical.appendingPathComponent("marker"))
-        let service = ModelDownloadService(testingCatalog: [model], modelDownloadBase: root,
+        let service = ModelDownloadService(
+            testingCatalog: [model], modelDownloadBase: root,
             stagedDownloadOperation: { _, _, _ in throw PreparationError.failedProvider })
         service.startDownload(modelId: model.id)
         await waitUntil { service.lastError != nil }
@@ -97,7 +102,8 @@ final class ModelPreparationTests: XCTestCase {
         let canonical = ModelStorage.whisperModelDirectory(modelID: model.id, base: root)
         try FileManager.default.createDirectory(at: canonical, withIntermediateDirectories: true)
         try Data("partial".utf8).write(to: canonical.appendingPathComponent("incomplete"))
-        let service = ModelDownloadService(testingCatalog: [model], modelDownloadBase: root,
+        let service = ModelDownloadService(
+            testingCatalog: [model], modelDownloadBase: root,
             stagedDownloadOperation: { model, base, _ in try Self.writeModel(model, base: base) })
         let snapshot = try await service.prepareModelSnapshot(modelId: model.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: canonical.appendingPathComponent("incomplete").path))
@@ -108,14 +114,14 @@ final class ModelPreparationTests: XCTestCase {
     func testFailedReadCopyCleansOwnedSnapshotAndPreservesCanonical() async throws {
         let root = temporaryRoot()
         let canonical = try Self.writeModel(model, base: root)
-        let service = ModelDownloadService(testingCatalog: [model], modelDownloadBase: root,
+        let service = ModelDownloadService(
+            testingCatalog: [model], modelDownloadBase: root,
             stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload },
             snapshotCopyOperation: { _, destination in
                 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
                 throw PreparationError.failedProvider
             })
-        do { _ = try await service.prepareModelSnapshot(modelId: model.id); XCTFail("Expected copy failure") }
-        catch {}
+        do { _ = try await service.prepareModelSnapshot(modelId: model.id); XCTFail("Expected copy failure") } catch {}
         let readers = try ModelStorage.downloadWorkspace(whisperBase: root).appendingPathComponent("Readers")
         await waitUntil { (try? FileManager.default.contentsOfDirectory(atPath: readers.path).isEmpty) == true }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: readers.path), [])
@@ -252,8 +258,9 @@ final class ModelPreparationTests: XCTestCase {
     /// A new path makes macOS prepare the model again, which takes more than ten seconds.
     func testParakeetKeepsTheSameCopyUntilTheModelChangesOrIsDeleted() async throws {
         let root = temporaryRoot()
-        let parakeet = AppModel(id: "parakeet-test-v3", name: "Test", desc: "Fixture", engine: .parakeet,
-                                sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: "v3")
+        let parakeet = AppModel(
+            id: "parakeet-test-v3", name: "Test", desc: "Fixture", engine: .parakeet,
+            sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: "v3")
         let canonical = try XCTUnwrap(ModelStorage.parakeetDirectory(version: "v3", root: root))
         let required = try XCTUnwrap(ModelStorage.parakeetRequiredFiles(version: "v3"))
         func writeModel() throws {
@@ -265,8 +272,9 @@ final class ModelPreparationTests: XCTestCase {
             try Data(#"{"0":"a"}"#.utf8).write(to: canonical.appendingPathComponent(required.vocabulary))
         }
         func launch() -> ModelDownloadService {
-            ModelDownloadService(testingCatalog: [parakeet], modelDownloadBase: root, parakeetModelBase: root,
-                                 stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload })
+            ModelDownloadService(
+                testingCatalog: [parakeet], modelDownloadBase: root, parakeetModelBase: root,
+                stagedDownloadOperation: { _, _, _ in throw PreparationError.unexpectedDownload })
         }
         func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
         try writeModel()
@@ -359,8 +367,12 @@ final class ModelPreparationTests: XCTestCase {
     func testParakeetManifestMatchesInt8ComputeConfiguration() {
         for version: AsrModelVersion in [.v2, .v3, .ultra] {
             let manifest = ParakeetEngine.localModelManifest(version: version)
-            XCTAssertEqual(manifest.map(\.0), [ModelNames.ASR.preprocessorFile, ModelNames.ASR.encoderFile,
-                ModelNames.ASR.decoderFile, version == .v2 ? ModelNames.ASR.jointFile : ModelNames.ASR.jointV3File])
+            XCTAssertEqual(
+                manifest.map(\.0),
+                [
+                    ModelNames.ASR.preprocessorFile, ModelNames.ASR.encoderFile,
+                    ModelNames.ASR.decoderFile, version == .v2 ? ModelNames.ASR.jointFile : ModelNames.ASR.jointV3File
+                ])
             XCTAssertEqual(manifest[0].1, .cpuOnly)
             XCTAssertTrue(manifest.dropFirst().allSatisfy { $0.1 == AsrModels.defaultConfiguration().computeUnits })
         }
@@ -401,23 +413,26 @@ final class ModelPreparationTests: XCTestCase {
             try? FileManager.default.removeItem(at: workspace)
         }
 
-        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
-            configuration: TranscriptionConfiguration(engine: .speechAnalyzer, modelID: "openai_whisper-tiny"),
-            whisperBase: whisperRoot,
-            parakeetBase: parakeetRoot
-        ))
-        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
-            configuration: TranscriptionConfiguration(engine: .auto, modelID: "openai_whisper-tiny"),
-            whisperBase: whisperRoot,
-            parakeetBase: parakeetRoot
-        ))
+        XCTAssertFalse(
+            ModelDownloadService.isLocallyReadyForPrewarm(
+                configuration: TranscriptionConfiguration(engine: .speechAnalyzer, modelID: "openai_whisper-tiny"),
+                whisperBase: whisperRoot,
+                parakeetBase: parakeetRoot
+            ))
+        XCTAssertFalse(
+            ModelDownloadService.isLocallyReadyForPrewarm(
+                configuration: TranscriptionConfiguration(engine: .auto, modelID: "openai_whisper-tiny"),
+                whisperBase: whisperRoot,
+                parakeetBase: parakeetRoot
+            ))
 
         let parakeetConfig = TranscriptionConfiguration(engine: .parakeet, modelID: "parakeet-tdt-0.6b-v3")
-        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
-            configuration: parakeetConfig,
-            whisperBase: whisperRoot,
-            parakeetBase: parakeetRoot
-        ))
+        XCTAssertFalse(
+            ModelDownloadService.isLocallyReadyForPrewarm(
+                configuration: parakeetConfig,
+                whisperBase: whisperRoot,
+                parakeetBase: parakeetRoot
+            ))
         let parakeetDir = try XCTUnwrap(ModelStorage.parakeetDirectory(version: "v3", root: parakeetRoot))
         try FileManager.default.createDirectory(at: parakeetDir, withIntermediateDirectories: true)
         let required = try XCTUnwrap(ModelStorage.parakeetRequiredFiles(version: "v3"))
@@ -427,33 +442,37 @@ final class ModelPreparationTests: XCTestCase {
             try Data([1]).write(to: bundleDir.appendingPathComponent("weights.bin"))
         }
         try Data("{\"0\":\"hello\"}".utf8).write(to: parakeetDir.appendingPathComponent(required.vocabulary))
-        XCTAssertTrue(ModelDownloadService.isLocallyReadyForPrewarm(
-            configuration: parakeetConfig,
-            whisperBase: whisperRoot,
-            parakeetBase: parakeetRoot
-        ))
+        XCTAssertTrue(
+            ModelDownloadService.isLocallyReadyForPrewarm(
+                configuration: parakeetConfig,
+                whisperBase: whisperRoot,
+                parakeetBase: parakeetRoot
+            ))
 
         let whisperConfig = TranscriptionConfiguration(engine: .whisperKit, modelID: model.id)
-        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
-            configuration: whisperConfig,
-            whisperBase: whisperRoot,
-            parakeetBase: parakeetRoot
-        ))
+        XCTAssertFalse(
+            ModelDownloadService.isLocallyReadyForPrewarm(
+                configuration: whisperConfig,
+                whisperBase: whisperRoot,
+                parakeetBase: parakeetRoot
+            ))
         _ = try Self.writeModel(model, base: whisperRoot)
         // Model bundles exist, but without a cached tokenizer.json prewarm must NOT trigger a download.
-        XCTAssertFalse(ModelDownloadService.isLocallyReadyForPrewarm(
-            configuration: whisperConfig,
-            whisperBase: whisperRoot,
-            parakeetBase: parakeetRoot
-        ))
+        XCTAssertFalse(
+            ModelDownloadService.isLocallyReadyForPrewarm(
+                configuration: whisperConfig,
+                whisperBase: whisperRoot,
+                parakeetBase: parakeetRoot
+            ))
         let tokenizerDir = workspace.appendingPathComponent("Tokenizers/\(model.id)", isDirectory: true)
         try FileManager.default.createDirectory(at: tokenizerDir, withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: tokenizerDir.appendingPathComponent("tokenizer.json"))
-        XCTAssertTrue(ModelDownloadService.isLocallyReadyForPrewarm(
-            configuration: whisperConfig,
-            whisperBase: whisperRoot,
-            parakeetBase: parakeetRoot
-        ))
+        XCTAssertTrue(
+            ModelDownloadService.isLocallyReadyForPrewarm(
+                configuration: whisperConfig,
+                whisperBase: whisperRoot,
+                parakeetBase: parakeetRoot
+            ))
     }
 
     private func temporaryRoot() -> URL {
@@ -482,7 +501,8 @@ final class ModelPreparationTests: XCTestCase {
 private enum PreparationError: Error { case unexpectedDownload, failedProvider, corruptModel }
 
 private struct PreparationTokenizer: WhisperTokenizer {
-    let specialTokens = SpecialTokens(endToken: 1, englishToken: 2, noSpeechToken: 3, noTimestampsToken: 4,
+    let specialTokens = SpecialTokens(
+        endToken: 1, englishToken: 2, noSpeechToken: 3, noTimestampsToken: 4,
         specialTokenBegin: 5, startOfPreviousToken: 6, startOfTranscriptToken: 7, timeTokenBegin: 8,
         transcribeToken: 9, translateToken: 10, whitespaceToken: 11)
     let allLanguageTokens: Set<Int> = []

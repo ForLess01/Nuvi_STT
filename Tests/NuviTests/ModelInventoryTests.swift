@@ -5,11 +5,13 @@ import XCTest
 final class ModelInventoryTests: XCTestCase {
     func testInventoryWorkRunsOutsideMainActor() async {
         let scanned = expectation(description: "Background inventory")
-        let service = ModelDownloadService(testingCatalog: [], inventoryOperation: {
-            XCTAssertFalse(Thread.isMainThread, "Recursive file inventory must not block UI")
-            scanned.fulfill()
-            return ["available"]
-        })
+        let service = ModelDownloadService(
+            testingCatalog: [],
+            inventoryOperation: {
+                XCTAssertFalse(Thread.isMainThread, "Recursive file inventory must not block UI")
+                scanned.fulfill()
+                return ["available"]
+            })
         service.refreshDownloadedModels()
         await fulfillment(of: [scanned], timeout: 2)
         let deadline = Date().addingTimeInterval(2)
@@ -21,15 +23,17 @@ final class ModelInventoryTests: XCTestCase {
         let firstStarted = expectation(description: "First scan starts")
         let firstFinished = expectation(description: "First scan finishes")
         let gate = InventoryGate()
-        let service = ModelDownloadService(testingCatalog: [], inventoryOperation: {
-            if gate.next() == 1 {
-                firstStarted.fulfill()
-                gate.release.wait()
-                firstFinished.fulfill()
-                return ["stale"]
-            }
-            return ["fresh"]
-        })
+        let service = ModelDownloadService(
+            testingCatalog: [],
+            inventoryOperation: {
+                if gate.next() == 1 {
+                    firstStarted.fulfill()
+                    gate.release.wait()
+                    firstFinished.fulfill()
+                    return ["stale"]
+                }
+                return ["fresh"]
+            })
         service.refreshDownloadedModels()
         await fulfillment(of: [firstStarted], timeout: 2)
         // Reaching this line while the scan is blocked proves UI responsiveness.
@@ -46,8 +50,9 @@ final class ModelInventoryTests: XCTestCase {
     func testParakeetAvailabilityRequiresActualVersionedCache() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("NuviTests-Inventory-\(UUID().uuidString)")
         let models = ["v2", "v3", "ultra"].map { version in
-            AppModel(id: "parakeet-\(version)", name: version, desc: "fixture", engine: .parakeet,
-                     sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: version)
+            AppModel(
+                id: "parakeet-\(version)", name: version, desc: "fixture", engine: .parakeet,
+                sizeBytes: 1, ramBytes: 1, icon: "waveform", parakeetVersion: version)
         }
         let service = ModelDownloadService(testingCatalog: models, modelDownloadBase: root, parakeetModelBase: root)
         service.downloadedModels = Set(models.map(\.id)) // A stale UI/preference snapshot is not proof.

@@ -60,7 +60,9 @@ private struct DictationPage: View {
             } else {
                 modeRows
             }
-            Button { model.openModes() } label: {
+            Button {
+                model.openModes()
+            } label: {
                 HStack(spacing: 8) {
                     NuviBadge { Image(systemName: "plus") }
                     Text(copy.newMode)
@@ -74,7 +76,9 @@ private struct DictationPage: View {
     }
 
     private var toggleRow: some View {
-        Button { model.toggleDictation() } label: {
+        Button {
+            model.toggleDictation()
+        } label: {
             HStack(spacing: 8) {
                 NuviBadge {
                     Image(systemName: model.isSessionActive ? "stop.fill" : "mic.fill")
@@ -110,7 +114,9 @@ private struct DictationPage: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(modes.modes) { mode in
                 let isActive = mode.id == modes.activeModeID
-                Button { model.select(mode) } label: {
+                Button {
+                    model.select(mode)
+                } label: {
                     HStack(spacing: 8) {
                         NuviBadge { Text(mode.name.prefix(1).uppercased()) }
                         VStack(alignment: .leading, spacing: 1) {
@@ -143,7 +149,9 @@ private struct DictationPage: View {
         case .entries(let items):
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(items, id: \.id) { item in
-                    Button { copyItem(item) } label: {
+                    Button {
+                        copyItem(item)
+                    } label: {
                         HStack(spacing: 8) {
                             Text(item.title).lineLimit(1).truncationMode(.tail)
                             Spacer(minLength: 0)
@@ -195,7 +203,8 @@ private struct DictationPage: View {
 
     private static func appIcon(_ bundleID: String?) -> NSImage? {
         guard let bundleID, !bundleID.isEmpty,
-              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
     }
 }
@@ -296,7 +305,9 @@ struct PillPositionPicker: View {
     }
 
     private func spot(_ preset: PillPosition) -> some View {
-        Button { selection = preset } label: {
+        Button {
+            selection = preset
+        } label: {
             Capsule()
                 .fill(preset == selection ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.2)))
                 .frame(width: 16, height: 6)

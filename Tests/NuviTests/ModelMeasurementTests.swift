@@ -12,7 +12,8 @@ final class ModelMeasurementTests: XCTestCase {
         var line = "MEASURE \(id)"
         for (language, name) in [("es", "es_419"), ("en", "en_us")] {
             let audio = URL(fileURLWithPath: folder).appendingPathComponent(name)
-            let engine: any TranscriptionEngine = id.hasPrefix("parakeet-")
+            let engine: any TranscriptionEngine =
+                id.hasPrefix("parakeet-")
                 ? ParakeetEngine(modelId: id) : WhisperKitEngine(modelName: id)
             let locale = Locale(identifier: name)
             try await engine.prepare(locale: locale)
@@ -45,8 +46,9 @@ final class ModelMeasurementTests: XCTestCase {
     }
 
     private static func clips(in folder: URL) throws -> [(name: String, text: String)] {
-        let transcript = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .first { $0.pathExtension == "txt" })
+        let transcript = try XCTUnwrap(
+            FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .first { $0.pathExtension == "txt" })
         return try String(contentsOf: transcript, encoding: .utf8).split(separator: "\n").compactMap { line in
             let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
             let audio = folder.appendingPathComponent((parts.first ?? "") + ".wav")

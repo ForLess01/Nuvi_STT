@@ -43,14 +43,16 @@ final class SettingsStoreTests: XCTestCase {
         let whisper = TranscriptionEngineFactory.make(configuration: proposed) as? WhisperKitEngine
         XCTAssertEqual(whisper?.configuredModelID, TranscriptionConfiguration.defaultWhisperModelID)
 
-        let parakeet = TranscriptionEngineFactory.make(
-            configuration: TranscriptionConfiguration(engine: .parakeet, modelID: "openai_whisper-tiny")
-        ) as? ParakeetEngine
+        let parakeet =
+            TranscriptionEngineFactory.make(
+                configuration: TranscriptionConfiguration(engine: .parakeet, modelID: "openai_whisper-tiny")
+            ) as? ParakeetEngine
         XCTAssertEqual(parakeet?.configuredModelID, TranscriptionConfiguration.defaultParakeetModelID)
 
-        let hybrid = TranscriptionEngineFactory.make(
-            configuration: TranscriptionConfiguration(engine: .auto, modelID: "openai_whisper-small")
-        ) as? HybridTranscriptionEngine
+        let hybrid =
+            TranscriptionEngineFactory.make(
+                configuration: TranscriptionConfiguration(engine: .auto, modelID: "openai_whisper-small")
+            ) as? HybridTranscriptionEngine
         XCTAssertEqual(
             hybrid?.configuredFallbackModelID,
             "openai_whisper-small"

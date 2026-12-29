@@ -52,13 +52,14 @@ final class AppEnvironment {
         let configuration = SettingsStore.shared.transcriptionConfiguration
         let engine = TranscriptionEngineFactory.make(configuration: configuration)
 
-        controller = DictationController(audio: audio,
-                                         engine: engine,
-                                         history: .shared,
-                                         vocabulary: .shared,
-                                         modes: .shared,
-                                         textTranslator: translation,
-                                         engineConfigurationID: configuration.identity)
+        controller = DictationController(
+            audio: audio,
+            engine: engine,
+            history: .shared,
+            vocabulary: .shared,
+            modes: .shared,
+            textTranslator: translation,
+            engineConfigurationID: configuration.identity)
         self.translation = translation
         translationHost = TranslationHostController(translation: translation)
         pill = PillWindowController(controller: controller)
@@ -162,8 +163,9 @@ final class AppEnvironment {
     // for the rest of the system.
     private func enableCancelHotkey() {
         guard escHotkey == nil else { return }
-        let esc = GlobalHotkey(id: HotkeyID.cancel,
-                               onPress: { [weak self] in self?.controller.cancel() })
+        let esc = GlobalHotkey(
+            id: HotkeyID.cancel,
+            onPress: { [weak self] in self?.controller.cancel() })
         let status = esc.register(keyCode: 53, modifiers: 0) // 53 = Escape
         guard status == noErr else {
             ShortcutsStore.shared.reportRegistrationIssue(.registrationFailed)
@@ -188,9 +190,11 @@ final class AppEnvironment {
         DispatchQueue.main.async { [weak self] in
             self?.pill.resizeToContent()
         }
-        noticeLifetime.schedule(after: duration, isCurrent: { [weak self] in
-            self?.controller.state == expected
-        }, hide: { [weak self] in self?.pill.hide() })
+        noticeLifetime.schedule(
+            after: duration,
+            isCurrent: { [weak self] in
+                self?.controller.state == expected
+            }, hide: { [weak self] in self?.pill.hide() })
     }
 
     private func updatePillPresentation(for state: DictationState) {
@@ -265,17 +269,21 @@ final class TransientNoticeLifetime {
     private let scheduler: Scheduler
     private var generation = UUID()
 
-    init(scheduler: @escaping Scheduler = { delay, action in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
-    }) {
+    init(
+        scheduler: @escaping Scheduler = { delay, action in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
+        }
+    ) {
         self.scheduler = scheduler
     }
 
     func invalidate() { generation = UUID() }
 
-    func schedule(after duration: TimeInterval,
-                  isCurrent: @escaping () -> Bool,
-                  hide: @escaping () -> Void) {
+    func schedule(
+        after duration: TimeInterval,
+        isCurrent: @escaping () -> Bool,
+        hide: @escaping () -> Void
+    ) {
         invalidate()
         let token = generation
         scheduler(duration) { [weak self] in

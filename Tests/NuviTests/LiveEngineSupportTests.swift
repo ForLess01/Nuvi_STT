@@ -8,9 +8,11 @@ final class LiveEngineSupportTests: XCTestCase {
         let tokens = [(" Ho", 0.5), ("la", 0.6), (",", 1.5), (" ", 2.0), ("20", 2.1)].map {
             TokenTiming(token: $0.0, tokenId: 0, startTime: $0.1, endTime: $0.1, confidence: 1)
         }
-        XCTAssertEqual(ParakeetEngine.words(tokens), [
-            HeardWord(text: "Hola,", start: 8_000, end: 9_600), HeardWord(text: "20", start: 32_000, end: 33_600)
-        ])
+        XCTAssertEqual(
+            ParakeetEngine.words(tokens),
+            [
+                HeardWord(text: "Hola,", start: 8_000, end: 9_600), HeardWord(text: "20", start: 32_000, end: 33_600)
+            ])
     }
 
     func testWhisperLiveWindowRemainsBoundedWhileKeepingNewestSamples() {
@@ -50,12 +52,14 @@ final class LiveEngineSupportTests: XCTestCase {
             NuviError.noAudioReceived
         )
 
-        let whisperKnown = WhisperKitEngine.normalizedTranscriptionError(
-            TranscriptionError.engineUnavailable("not prepared")
-        ) as? TranscriptionError
-        let parakeetKnown = ParakeetEngine.normalizedTranscriptionError(
-            TranscriptionError.engineUnavailable("not prepared")
-        ) as? TranscriptionError
+        let whisperKnown =
+            WhisperKitEngine.normalizedTranscriptionError(
+                TranscriptionError.engineUnavailable("not prepared")
+            ) as? TranscriptionError
+        let parakeetKnown =
+            ParakeetEngine.normalizedTranscriptionError(
+                TranscriptionError.engineUnavailable("not prepared")
+            ) as? TranscriptionError
         guard case .engineUnavailable("not prepared") = whisperKnown else {
             return XCTFail("WhisperKit must preserve typed transcription errors")
         }
@@ -96,7 +100,8 @@ final class LiveEngineSupportTests: XCTestCase {
     func testHybridReportsTheResultScopeOfItsActiveEngine() async throws {
         let fallback = LiveRequestSpy(identifier: "fallback", resultScope: .session)
         for (prepareError, expected) in [(nil, .segment), (ProbeError.unavailable, .session)]
-            as [(Error?, TranscriptionResultScope)] {
+            as [(Error?, TranscriptionResultScope)]
+        {
             let hybrid = HybridTranscriptionEngine(
                 primary: LiveRequestSpy(identifier: "primary", prepareError: prepareError),
                 fallback: fallback

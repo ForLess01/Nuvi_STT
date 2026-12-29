@@ -15,11 +15,13 @@ struct AudioApp: Identifiable, Equatable {
 
     /// Open apps with a window of their own that have used audio.
     static func running() -> [AudioApp] {
-        listed(processes().compactMap { process in
-            guard let app = owner(of: process), app.activationPolicy == .regular,
-                  let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier else { return nil }
-            return AudioApp(bundleID: bundleID, name: app.localizedName ?? bundleID)
-        })
+        listed(
+            processes().compactMap { process in
+                guard let app = owner(of: process), app.activationPolicy == .regular,
+                    let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier
+                else { return nil }
+                return AudioApp(bundleID: bundleID, name: app.localizedName ?? bundleID)
+            })
     }
 
     /// One entry per app, however many processes play for it.
@@ -42,7 +44,8 @@ struct AudioApp: Identifiable, Equatable {
 
     static func icon(of bundleID: String, size: CGFloat = 16) -> NSImage? {
         guard let url = url(of: bundleID),
-              let icon = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage else { return nil }
+            let icon = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage
+        else { return nil }
         icon.size = NSSize(width: size, height: size)
         return icon
     }
@@ -69,7 +72,10 @@ struct AudioApp: Identifiable, Equatable {
         var size = UInt32(MemoryLayout<pid_t>.size)
         guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &pid) == noErr, pid > 0 else { return nil }
         if let responsible = responsiblePID?(pid), responsible > 0,
-           let app = NSRunningApplication(processIdentifier: responsible) { return app }
+            let app = NSRunningApplication(processIdentifier: responsible)
+        {
+            return app
+        }
         return NSRunningApplication(processIdentifier: pid)
     }
 

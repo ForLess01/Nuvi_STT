@@ -31,8 +31,9 @@ public final class GlobalHotkey {
         guard handlerStatus == noErr else { return handlerStatus }
         GlobalHotkey.handlers[id] = self
         let hotKeyID = EventHotKeyID(signature: GlobalHotkey.signature, id: id)
-        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID,
-                                         GetApplicationEventTarget(), 0, &ref)
+        let status = RegisterEventHotKey(
+            keyCode, modifiers, hotKeyID,
+            GetApplicationEventTarget(), 0, &ref)
         if status != noErr {
             GlobalHotkey.handlers[id] = nil
             ref = nil
@@ -54,25 +55,28 @@ public final class GlobalHotkey {
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))
         ]
 
-        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
-            guard let event else { return noErr }
-            var hotKeyID = EventHotKeyID()
-            GetEventParameter(event,
-                              EventParamName(kEventParamDirectObject),
-                              EventParamType(typeEventHotKeyID),
-                              nil,
-                              MemoryLayout<EventHotKeyID>.size,
-                              nil,
-                              &hotKeyID)
-            let kind = GetEventKind(event)
-            guard let handler = GlobalHotkey.handlers[hotKeyID.id] else { return noErr }
-            if kind == UInt32(kEventHotKeyPressed) {
-                handler.onPress()
-            } else if kind == UInt32(kEventHotKeyReleased) {
-                handler.onRelease?()
-            }
-            return noErr
-        }, 2, &types, nil, nil)
+        let status = InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, event, _ in
+                guard let event else { return noErr }
+                var hotKeyID = EventHotKeyID()
+                GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID)
+                let kind = GetEventKind(event)
+                guard let handler = GlobalHotkey.handlers[hotKeyID.id] else { return noErr }
+                if kind == UInt32(kEventHotKeyPressed) {
+                    handler.onPress()
+                } else if kind == UInt32(kEventHotKeyReleased) {
+                    handler.onRelease?()
+                }
+                return noErr
+            }, 2, &types, nil, nil)
         installed = status == noErr
         return status
     }

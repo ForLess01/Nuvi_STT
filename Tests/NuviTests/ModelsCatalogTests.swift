@@ -16,10 +16,12 @@ final class ModelsCatalogTests: XCTestCase {
         XCTAssertEqual(tinyModel?.icon, "bolt.horizontal.fill", "El icono de Whisper Tiny debería ser bolt.horizontal.fill")
 
         // Los modelos community placeholder fueron removidos del catálogo.
-        XCTAssertNil(downloadService.catalog.first(where: { $0.id == "community_whisper-es-fine" }),
-                     "El modelo placeholder community_whisper-es-fine no debería existir")
-        XCTAssertNil(downloadService.catalog.first(where: { $0.id == "community_whisper-clinical" }),
-                     "El modelo placeholder community_whisper-clinical no debería existir")
+        XCTAssertNil(
+            downloadService.catalog.first(where: { $0.id == "community_whisper-es-fine" }),
+            "El modelo placeholder community_whisper-es-fine no debería existir")
+        XCTAssertNil(
+            downloadService.catalog.first(where: { $0.id == "community_whisper-clinical" }),
+            "El modelo placeholder community_whisper-clinical no debería existir")
 
         // El catálogo debe ofrecer ambas familias de engine.
         let whisperModels = downloadService.catalog.filter { $0.engine == .whisperKit }
@@ -63,8 +65,9 @@ final class ModelsCatalogTests: XCTestCase {
         XCTAssertLessThan(turbo.sizeBytes, 700_000_000)
 
         // 3 GB fall back to the CPU on macOS 27 with an M1 to M3; Medium needs twice as much as Turbo for a similar accuracy.
-        XCTAssertEqual(Set(catalog.filter { $0.retired }.map(\.id)),
-                       [old.id, "openai_whisper-large-v3", "openai_whisper-medium"])
+        XCTAssertEqual(
+            Set(catalog.filter { $0.retired }.map(\.id)),
+            [old.id, "openai_whisper-large-v3", "openai_whisper-medium"])
         XCTAssertLessThan(catalog.filter { !$0.retired }.map(\.sizeBytes).max() ?? 0, 1_000_000_000)
 
         for model in catalog {

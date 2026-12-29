@@ -87,15 +87,23 @@ struct ModelsLibraryView: View {
                 .font(.system(size: 24, weight: .bold))
 
             // Descripción general
-            Text(tr("Everything runs on this Mac. Parakeet is the fastest and enough for most people; Whisper knows more languages. Using a model also switches Nuvi to its engine.",
-                    "Todo funciona en esta Mac. Parakeet es el más rápido y alcanza para la mayoría; Whisper conoce más idiomas. Al usar un modelo, Nuvi también cambia a su motor."))
-                .font(.subheadline)
-                .foregroundColor(.secondary)
+            Text(
+                tr(
+                    "Everything runs on this Mac. Parakeet is the fastest and enough for most people; Whisper knows more languages. Using a model also switches Nuvi to its engine.",
+                    "Todo funciona en esta Mac. Parakeet es el más rápido y alcanza para la mayoría; Whisper conoce más idiomas. Al usar un modelo, Nuvi también cambia a su motor."
+                )
+            )
+            .font(.subheadline)
+            .foregroundColor(.secondary)
 
-            Text(tr("Figures measured with Nuvi on a Mac with an M5 Pro: 100 public recordings per language, the same for every model. An older Mac takes longer; the accuracy is the same.",
-                    "Cifras medidas con Nuvi en una Mac con M5 Pro: 100 grabaciones públicas por idioma, las mismas para todos los modelos. Una Mac más antigua tarda más; la precisión es la misma."))
-                .font(.caption)
-                .foregroundColor(.secondary)
+            Text(
+                tr(
+                    "Figures measured with Nuvi on a Mac with an M5 Pro: 100 public recordings per language, the same for every model. An older Mac takes longer; the accuracy is the same.",
+                    "Cifras medidas con Nuvi en una Mac con M5 Pro: 100 grabaciones públicas por idioma, las mismas para todos los modelos. Una Mac más antigua tarda más; la precisión es la misma."
+                )
+            )
+            .font(.caption)
+            .foregroundColor(.secondary)
 
             Picker("", selection: $selectedFilter) {
                 ForEach(FilterType.allCases) { filter in

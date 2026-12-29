@@ -302,13 +302,14 @@ final class StatusItemController: NSObject {
     }
 
     private func configureButton() {
-        label.show(MenuBarStatusPresentation.label(
-            for: dictationState,
-            language: LocalizationStore.shared.language,
-            showsStatus: SettingsStore.shared.showMenuBarStatus,
-            showsPill: SettingsStore.shared.showPill,
-            isLiveSession: isLiveSession
-        ))
+        label.show(
+            MenuBarStatusPresentation.label(
+                for: dictationState,
+                language: LocalizationStore.shared.language,
+                showsStatus: SettingsStore.shared.showMenuBarStatus,
+                showsPill: SettingsStore.shared.showPill,
+                isLiveSession: isLiveSession
+            ))
     }
 
     func update(state: DictationState, isLiveSession: Bool) {

@@ -64,7 +64,8 @@ public final class AudioSpectrumAnalyzer: @unchecked Sendable {
     /// Analyzes an AVAudioPCMBuffer and returns the resulting spectrum.
     public func analyze(buffer: AVAudioPCMBuffer) -> AudioSpectrum {
         guard let channels = buffer.floatChannelData,
-              buffer.frameLength > 0 else {
+            buffer.frameLength > 0
+        else {
             return .zero
         }
         let frames = Int(buffer.frameLength)

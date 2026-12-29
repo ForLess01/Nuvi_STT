@@ -55,7 +55,6 @@ public final class PillDropZoneOverlay: NSPanel {
         setupLayers()
     }
 
-
     private func setupLayers() {
         containerView.wantsLayer = true
         containerView.layer?.masksToBounds = false
@@ -152,7 +151,8 @@ public final class PillDropZoneOverlay: NSPanel {
     // MARK: - Layout & Geometry
 
     private func layoutDropZones(screen: ScreenGeometry, contentSize: NSSize) {
-        let targetFrame = (screen.frame.width > 0 && screen.frame.height > 0)
+        let targetFrame =
+            (screen.frame.width > 0 && screen.frame.height > 0)
             ? screen.frame
             : screen.visibleFrame
 
@@ -275,23 +275,28 @@ final class DropZoneCapsuleLayer: CALayer {
         guard isHighlighted != highlighted else { return }
         isHighlighted = highlighted
 
-        let targetBg = highlighted
+        let targetBg =
+            highlighted
             ? PillDropZoneOverlay.Appearance.highlightedBackground.cgColor
             : PillDropZoneOverlay.Appearance.defaultBackground.cgColor
-        let targetBorder = highlighted
+        let targetBorder =
+            highlighted
             ? PillDropZoneOverlay.Appearance.highlightedBorder.cgColor
             : PillDropZoneOverlay.Appearance.defaultBorder.cgColor
-        let targetBorderWidth = highlighted
+        let targetBorderWidth =
+            highlighted
             ? PillDropZoneOverlay.Appearance.highlightedBorderWidth
             : PillDropZoneOverlay.Appearance.defaultBorderWidth
-        let targetTransform = highlighted
+        let targetTransform =
+            highlighted
             ? CATransform3DMakeScale(
                 PillDropZoneOverlay.Appearance.highlightedScale,
                 PillDropZoneOverlay.Appearance.highlightedScale,
                 1.0
             )
             : CATransform3DIdentity
-        let targetShadowColor = highlighted
+        let targetShadowColor =
+            highlighted
             ? PillDropZoneOverlay.Appearance.highlightedGlow.cgColor
             : NSColor.clear.cgColor
         let targetShadowOpacity: Float = highlighted ? 1.0 : 0.0

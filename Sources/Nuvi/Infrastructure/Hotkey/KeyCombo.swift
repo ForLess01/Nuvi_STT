@@ -55,9 +55,9 @@ public struct KeyCombo: Codable, Equatable, Sendable {
         var c: UInt32 = 0
         let f = cocoaModifiers
         if f.contains(.command) { c |= UInt32(cmdKey) }
-        if f.contains(.option)  { c |= UInt32(optionKey) }
+        if f.contains(.option) { c |= UInt32(optionKey) }
         if f.contains(.control) { c |= UInt32(controlKey) }
-        if f.contains(.shift)   { c |= UInt32(shiftKey) }
+        if f.contains(.shift) { c |= UInt32(shiftKey) }
         return c
     }
 
@@ -84,10 +84,10 @@ public struct KeyCombo: Codable, Equatable, Sendable {
         let f = cocoaModifiers
         var caps: [String] = []
         if f.contains(.function) { caps.append("fn") }
-        if f.contains(.control)  { caps.append("⌃") }
-        if f.contains(.option)   { caps.append("⌥") }
-        if f.contains(.shift)    { caps.append("⇧") }
-        if f.contains(.command)  { caps.append("⌘") }
+        if f.contains(.control) { caps.append("⌃") }
+        if f.contains(.option) { caps.append("⌥") }
+        if f.contains(.shift) { caps.append("⇧") }
+        if f.contains(.command) { caps.append("⌘") }
         if !keyLabel.isEmpty { caps.append(keyLabel) }
         return caps.isEmpty ? ["—"] : caps
     }
@@ -97,10 +97,10 @@ public struct KeyCombo: Codable, Equatable, Sendable {
         let f = cocoaModifiers
         var s = ""
         if f.contains(.function) { s += "fn" }
-        if f.contains(.control)  { s += "⌃" }
-        if f.contains(.option)   { s += "⌥" }
-        if f.contains(.shift)    { s += "⇧" }
-        if f.contains(.command)  { s += "⌘" }
+        if f.contains(.control) { s += "⌃" }
+        if f.contains(.option) { s += "⌥" }
+        if f.contains(.shift) { s += "⇧" }
+        if f.contains(.command) { s += "⌘" }
         s += keyLabel
         return s.isEmpty ? "—" : s
     }
@@ -119,8 +119,10 @@ public struct KeyCombo: Codable, Equatable, Sendable {
     }
 
     // Sensible defaults.
-    public static let toggleDefault = KeyCombo(keyCode: UInt32(kVK_Space),
-                                               cocoaModifiers: .option, keyLabel: "Space")
-    public static let cycleDefault  = KeyCombo(keyCode: UInt32(kVK_ANSI_K),
-                                               cocoaModifiers: [.option, .shift], keyLabel: "K")
+    public static let toggleDefault = KeyCombo(
+        keyCode: UInt32(kVK_Space),
+        cocoaModifiers: .option, keyLabel: "Space")
+    public static let cycleDefault = KeyCombo(
+        keyCode: UInt32(kVK_ANSI_K),
+        cocoaModifiers: [.option, .shift], keyLabel: "K")
 }

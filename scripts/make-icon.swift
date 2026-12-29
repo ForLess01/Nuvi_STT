@@ -49,10 +49,11 @@ context.fillPath()
 context.saveGState()
 context.addPath(tilePath)
 context.clip()
-let glowColors = [
-    CGColor(srgbRed: 184 / 255, green: 155 / 255, blue: 255 / 255, alpha: 0.17),
-    CGColor(srgbRed: 15 / 255, green: 17 / 255, blue: 22 / 255, alpha: 0)
-] as CFArray
+let glowColors =
+    [
+        CGColor(srgbRed: 184 / 255, green: 155 / 255, blue: 255 / 255, alpha: 0.17),
+        CGColor(srgbRed: 15 / 255, green: 17 / 255, blue: 22 / 255, alpha: 0)
+    ] as CFArray
 let glow = CGGradient(colorsSpace: colorSpace, colors: glowColors, locations: [0, 1])!
 context.drawRadialGradient(
     glow,

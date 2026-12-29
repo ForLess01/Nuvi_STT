@@ -159,10 +159,12 @@ final class PillWindowController {
                 let contentX = finalOrigin.x + Layout.shadowPadding
                 let contentY = finalOrigin.y + Layout.shadowPadding
 
-                let xRatio: Double = maxContentX > minContentX
+                let xRatio: Double =
+                    maxContentX > minContentX
                     ? Double((contentX - minContentX) / (maxContentX - minContentX))
                     : 0.0
-                let yRatio: Double = maxContentY > minContentY
+                let yRatio: Double =
+                    maxContentY > minContentY
                     ? Double((maxContentY - contentY) / (maxContentY - minContentY))
                     : 0.0
 
@@ -188,7 +190,7 @@ final class PillWindowController {
 
         container.wantsLayer = true
         container.layer?.masksToBounds = false
-        container.layer?.opacity = 0   // starts hidden; show() fades it in
+        container.layer?.opacity = 0 // starts hidden; show() fades it in
         container.autoresizingMask = [.width, .height]
 
         hosting.wantsLayer = true
@@ -228,11 +230,12 @@ final class PillWindowController {
         layer.opacity = 1
         layer.transform = CATransform3DIdentity
 
-        animate(layer, key: "show",
-                fromOpacity: fromOpacity, toOpacity: 1,
-                fromTransform: fromTransform, toTransform: CATransform3DIdentity,
-                duration: Motion.showDuration, timing: Motion.curve,
-                completion: nil)
+        animate(
+            layer, key: "show",
+            fromOpacity: fromOpacity, toOpacity: 1,
+            fromTransform: fromTransform, toTransform: CATransform3DIdentity,
+            duration: Motion.showDuration, timing: Motion.curve,
+            completion: nil)
     }
 
     func hide() {
@@ -249,10 +252,12 @@ final class PillWindowController {
         layer.opacity = 0
         layer.transform = toTransform
 
-        animate(layer, key: "hide",
-                fromOpacity: fromOpacity, toOpacity: 0,
-                fromTransform: fromTransform, toTransform: toTransform,
-                duration: Motion.hideDuration, timing: Motion.curve) { [weak self] in
+        animate(
+            layer, key: "hide",
+            fromOpacity: fromOpacity, toOpacity: 0,
+            fromTransform: fromTransform, toTransform: toTransform,
+            duration: Motion.hideDuration, timing: Motion.curve
+        ) { [weak self] in
             guard let self, self.animationToken == token else { return }
             self.panel.orderOut(nil)
         }
@@ -284,15 +289,18 @@ final class PillWindowController {
             let factor = CGFloat(xRatio) - 0.5
             dx = factor * (width * (1 - scale))
         }
-        return CATransform3DConcat(CATransform3DMakeScale(scale, scale, 1),
-                                   CATransform3DMakeTranslation(dx, 0, 0))
+        return CATransform3DConcat(
+            CATransform3DMakeScale(scale, scale, 1),
+            CATransform3DMakeTranslation(dx, 0, 0))
     }
 
-    private func animate(_ layer: CALayer, key: String,
-                         fromOpacity: Float, toOpacity: Float,
-                         fromTransform: CATransform3D, toTransform: CATransform3D,
-                         duration: CFTimeInterval, timing: CAMediaTimingFunction,
-                         completion: (() -> Void)?) {
+    private func animate(
+        _ layer: CALayer, key: String,
+        fromOpacity: Float, toOpacity: Float,
+        fromTransform: CATransform3D, toTransform: CATransform3D,
+        duration: CFTimeInterval, timing: CAMediaTimingFunction,
+        completion: (() -> Void)?
+    ) {
         let opacity = CABasicAnimation(keyPath: "opacity")
         opacity.fromValue = fromOpacity
         opacity.toValue = toOpacity
@@ -330,8 +338,9 @@ final class PillWindowController {
         guard contentSize.width > 0, contentSize.height > 0 else { return }
 
         let padding = Layout.shadowPadding
-        let panelSize = NSSize(width: contentSize.width + padding * 2,
-                               height: contentSize.height + padding * 2)
+        let panelSize = NSSize(
+            width: contentSize.width + padding * 2,
+            height: contentSize.height + padding * 2)
 
         guard let screen = screenProvider() ?? Self.fallbackScreenGeometry() else { return }
         let position = SettingsStore.shared.pillPosition
@@ -346,8 +355,10 @@ final class PillWindowController {
         let frame = NSRect(origin: origin, size: panelSize)
         let containerFrame = NSRect(origin: .zero, size: panelSize)
         let hostingFrame = NSRect(x: padding, y: padding, width: contentSize.width, height: contentSize.height)
-        guard Self.needsGeometryUpdate(current: panel.frame, proposed: frame)
-                || container.frame != containerFrame || hosting.frame != hostingFrame else { return }
+        guard
+            Self.needsGeometryUpdate(current: panel.frame, proposed: frame)
+                || container.frame != containerFrame || hosting.frame != hostingFrame
+        else { return }
         isProgrammaticMove = true
         panel.setFrame(frame, display: true)
         isProgrammaticMove = false
@@ -483,12 +494,14 @@ internal final class PillPanel: NSPanel {
         onDragBegan?()
 
         while true {
-            guard let event = NSApp.nextEvent(
-                matching: [.leftMouseDragged, .leftMouseUp],
-                until: .distantFuture,
-                inMode: .eventTracking,
-                dequeue: true
-            ) else { break }
+            guard
+                let event = NSApp.nextEvent(
+                    matching: [.leftMouseDragged, .leftMouseUp],
+                    until: .distantFuture,
+                    inMode: .eventTracking,
+                    dequeue: true
+                )
+            else { break }
 
             if event.type == .leftMouseUp {
                 break
@@ -516,9 +529,11 @@ final class PillLayoutScheduler {
     private let schedule: (@escaping @MainActor @Sendable () -> Void) -> Void
     private var pending = false
 
-    init(schedule: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void = { action in
-        DispatchQueue.main.async(execute: action)
-    }) {
+    init(
+        schedule: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void = { action in
+            DispatchQueue.main.async(execute: action)
+        }
+    ) {
         self.schedule = schedule
     }
 

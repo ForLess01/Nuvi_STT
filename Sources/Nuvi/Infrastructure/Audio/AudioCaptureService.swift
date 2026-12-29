@@ -117,7 +117,9 @@ internal final class AudioCaptureCallbackRouter: @unchecked Sendable {
                 expected: state,
                 desired: state &+ 1,
                 ordering: .acquiringAndReleasing
-            ).exchanged { return true }
+            ).exchanged {
+                return true
+            }
         }
     }
 
@@ -133,7 +135,9 @@ internal final class AudioCaptureCallbackRouter: @unchecked Sendable {
                 expected: state,
                 desired: state | Self.closedBit,
                 ordering: .acquiringAndReleasing
-            ).exchanged { return }
+            ).exchanged {
+                return
+            }
         }
     }
 
@@ -189,18 +193,20 @@ internal final class AudioCaptureSession: @unchecked Sendable {
     private static let callbackCountMask: UInt64 = admissionClosedBit - 1
     internal static let fatalRenderStatus: OSStatus = OSStatus(paramErr)
 
-    init(lifecycle: AudioUnitLifecycle,
-         format: AVAudioFormat?,
-         continuation: AsyncStream<AVAudioPCMBuffer>.Continuation,
-         levelHandler: (@Sendable (Float) -> Void)?,
-         spectrumHandler: (@Sendable (AudioSpectrum) -> Void)? = nil,
-         interruptionHandler: (@Sendable () -> Void)? = nil,
-         usesBluetoothInput: Bool,
-         ring: AudioChunkRing? = nil,
-         levelEmissionIntervalNanos: UInt64 = 16_000_000,
-         publisherSleep: @escaping @Sendable (UInt64) async -> Void = { delay in
-             try? await Task.sleep(nanoseconds: delay)
-         }) {
+    init(
+        lifecycle: AudioUnitLifecycle,
+        format: AVAudioFormat?,
+        continuation: AsyncStream<AVAudioPCMBuffer>.Continuation,
+        levelHandler: (@Sendable (Float) -> Void)?,
+        spectrumHandler: (@Sendable (AudioSpectrum) -> Void)? = nil,
+        interruptionHandler: (@Sendable () -> Void)? = nil,
+        usesBluetoothInput: Bool,
+        ring: AudioChunkRing? = nil,
+        levelEmissionIntervalNanos: UInt64 = 16_000_000,
+        publisherSleep: @escaping @Sendable (UInt64) async -> Void = { delay in
+            try? await Task.sleep(nanoseconds: delay)
+        }
+    ) {
         self.lifecycle = lifecycle
         self.format = format
         // About 20 ms: long enough to cover the audio between two measurements.
@@ -224,10 +230,11 @@ internal final class AudioCaptureSession: @unchecked Sendable {
     }
 
     internal var lossDiagnostics: AudioCaptureLoss {
-        AudioCaptureLoss(ringDrops: ring.droppedNewestCount,
-                         oversizedSlices: ring.oversizedSliceCount,
-                         streamDrops: droppedStreamCount,
-                         allocationFailures: bufferAllocationFailureCount)
+        AudioCaptureLoss(
+            ringDrops: ring.droppedNewestCount,
+            oversizedSlices: ring.oversizedSliceCount,
+            streamDrops: droppedStreamCount,
+            allocationFailures: bufferAllocationFailureCount)
     }
 
     /// Installs stream cancellation handling before the stream is returned to
@@ -241,7 +248,8 @@ internal final class AudioCaptureSession: @unchecked Sendable {
             // completion semaphore. This avoids a re-entrant deadlock if
             // AsyncStream invokes this handler while `yield` returns `.terminated`.
             if !self.publisherStartedState.load(ordering: .acquiring),
-               !self.cleanupState.load(ordering: .acquiring) {
+                !self.cleanupState.load(ordering: .acquiring)
+            {
                 self.cleanup()
             }
         }
@@ -345,10 +353,12 @@ internal final class AudioCaptureSession: @unchecked Sendable {
     /// Pulls one slice of input audio into a preallocated ring slot. No
     /// AVAudioPCMBuffer, AsyncStream, task, queue, lock, or sample processing
     /// occurs on this path.
-    func render(actionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
-                timeStamp: UnsafePointer<AudioTimeStamp>,
-                busNumber: UInt32,
-                frames: UInt32) -> OSStatus {
+    func render(
+        actionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
+        timeStamp: UnsafePointer<AudioTimeStamp>,
+        busNumber: UInt32,
+        frames: UInt32
+    ) -> OSStatus {
         guard !fatalRenderRequested.load(ordering: .acquiring) else {
             return Self.fatalRenderStatus
         }
@@ -361,10 +371,12 @@ internal final class AudioCaptureSession: @unchecked Sendable {
             // A full queue drops the newest slice, but the HAL input pull must
             // still be consumed. Render into the preallocated sink so the
             // callback does not leave input pending or overwrite old audio.
-            guard let discard = ring.discardBufferList(
-                frames: frames,
-                channelCount: UInt32(ring.channelCount)
-            ) else { return noErr }
+            guard
+                let discard = ring.discardBufferList(
+                    frames: frames,
+                    channelCount: UInt32(ring.channelCount)
+                )
+            else { return noErr }
             return lifecycle.render(
                 actionFlags: actionFlags,
                 timeStamp: timeStamp,
@@ -425,7 +437,8 @@ internal final class AudioCaptureSession: @unchecked Sendable {
         defer {
             publisherCompletion.signal()
             if streamTerminated.load(ordering: .acquiring),
-               !cleanupState.load(ordering: .acquiring) {
+                !cleanupState.load(ordering: .acquiring)
+            {
                 cleanup(waitForPublisher: false)
             }
         }
@@ -485,11 +498,12 @@ internal final class AudioCaptureSession: @unchecked Sendable {
         defer { ring.release(chunk) }
         guard !streamTerminated.load(ordering: .acquiring) else { return }
         guard let format,
-              let buffer = AVAudioPCMBuffer(
-                  pcmFormat: format,
-                  frameCapacity: AVAudioFrameCount(chunk.frameCount)
-              ),
-              let channels = buffer.floatChannelData else {
+            let buffer = AVAudioPCMBuffer(
+                pcmFormat: format,
+                frameCapacity: AVAudioFrameCount(chunk.frameCount)
+            ),
+            let channels = buffer.floatChannelData
+        else {
             allocationFailures.wrappingAdd(1, ordering: .relaxed)
             return
         }
@@ -512,8 +526,9 @@ internal final class AudioCaptureSession: @unchecked Sendable {
         switch continuation.yield(buffer) {
         case .enqueued:
             if !firstPCMPublished.exchange(true, ordering: .relaxed) {
-                AudioPhaseTiming.record("first_published_pcm",
-                                        owner: String(describing: ObjectIdentifier(self)), since: createdAt)
+                AudioPhaseTiming.record(
+                    "first_published_pcm",
+                    owner: String(describing: ObjectIdentifier(self)), since: createdAt)
             }
         case .dropped:
             streamDropped.wrappingAdd(1, ordering: .relaxed)
@@ -677,7 +692,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         )
         var backendForCleanup: AudioCaptureBackend?
         let useSmoothVolumeDucking = configuration.duckOtherAudio && duckingStrategy == .smoothOutputVolume
-        let backendConfiguration = useSmoothVolumeDucking
+        let backendConfiguration =
+            useSmoothVolumeDucking
             ? AudioCaptureConfiguration(duckOtherAudio: false, input: configuration.input)
             : configuration
         do {
@@ -688,7 +704,8 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
                 selection = (input.deviceID, nil)
                 NuviLog.write("Nuvi/audio: input=system audio (id=\(input.deviceID))")
             } else {
-                selection = try inputDeviceOverride.map { ($0, nil) }
+                selection =
+                    try inputDeviceOverride.map { ($0, nil) }
                     ?? chosenInputDevice(configuration: backendConfiguration)
             }
             let device = selection.id
@@ -813,7 +830,9 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         defer {
             let loss = session.lossDiagnostics
             if loss.hasLoss {
-                NuviLog.write("Nuvi/audio: capture loss ring=\(loss.ringDrops) oversized=\(loss.oversizedSlices) stream=\(loss.streamDrops) allocation=\(loss.allocationFailures)")
+                NuviLog.write(
+                    "Nuvi/audio: capture loss ring=\(loss.ringDrops) oversized=\(loss.oversizedSlices) stream=\(loss.streamDrops) allocation=\(loss.allocationFailures)"
+                )
             }
         }
         guard let backend else {
@@ -832,8 +851,9 @@ public final class AudioCaptureService: AudioCapturing, @unchecked Sendable {
         let status = session.lifecycle.cleanupStatus
         lastCleanupStatus = status
         if let diagnostics {
-            lastDiagnostics = diagnostics.with(cleanupComplete: status.isComplete,
-                                               loss: session.lossDiagnostics)
+            lastDiagnostics = diagnostics.with(
+                cleanupComplete: status.isComplete,
+                loss: session.lossDiagnostics)
         }
         activeDiagnostics = nil
         return true
@@ -920,12 +940,14 @@ private struct AdaptiveCaptureGain {
 }
 
 /// C render callback. Forwards to the callback-owned session via the ref-con pointer.
-internal func captureRenderCallback(refCon: UnsafeMutableRawPointer,
-                                    actionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
-                                    timeStamp: UnsafePointer<AudioTimeStamp>,
-                                    busNumber: UInt32,
-                                    frames: UInt32,
-                                    data: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
+internal func captureRenderCallback(
+    refCon: UnsafeMutableRawPointer,
+    actionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
+    timeStamp: UnsafePointer<AudioTimeStamp>,
+    busNumber: UInt32,
+    frames: UInt32,
+    data: UnsafeMutablePointer<AudioBufferList>?
+) -> OSStatus {
     let router = Unmanaged<AudioCaptureCallbackRouter>.fromOpaque(refCon).takeUnretainedValue()
     return router.render(actionFlags: actionFlags, timeStamp: timeStamp, busNumber: busNumber, frames: frames)
 }
@@ -933,12 +955,14 @@ internal func captureRenderCallback(refCon: UnsafeMutableRawPointer,
 /// Supplies the enabled VPIO output bus with real silence. This callback is
 /// intentionally context-free and realtime-safe: it only clears the bytes the
 /// audio unit supplied and sets the corresponding silence hint.
-internal func silenceRenderCallback(refCon: UnsafeMutableRawPointer,
-                                    actionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
-                                    timeStamp: UnsafePointer<AudioTimeStamp>,
-                                    busNumber: UInt32,
-                                    frames: UInt32,
-                                    data: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
+internal func silenceRenderCallback(
+    refCon: UnsafeMutableRawPointer,
+    actionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
+    timeStamp: UnsafePointer<AudioTimeStamp>,
+    busNumber: UInt32,
+    frames: UInt32,
+    data: UnsafeMutablePointer<AudioBufferList>?
+) -> OSStatus {
     _ = refCon
     _ = timeStamp
     _ = busNumber
