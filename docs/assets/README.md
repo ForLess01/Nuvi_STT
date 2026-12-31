@@ -10,6 +10,9 @@ metadata are in [`Resources/`](../../Resources/).
 | `demo.gif` | A dictation with push to talk. The key is drawn for the image; the pill is the real one. |
 | `live.gif`, `app.gif` | The real pill in Live and listening to an app |
 | `modes.gif` | The menu bar popup and what each mode writes |
+| `onboarding.gif` | The three-step first-run setup guide: permissions, model download, and Push to Talk test |
+| `polish.gif` | Smart mode filler removal, on-device AI rewrite prompts, and voice snippets |
+| `files.gif` | Drag-and-drop audio/video file transcription and `.txt` / `.srt` export |
 | `styles.gif` | The presets of the liquid and the Magnetic Spikes style |
 | `menu.png` | Both pages of the menu bar popup |
 | `models.png` | The Models Library in Settings |

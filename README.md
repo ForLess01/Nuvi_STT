@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/ForLess01/Nuvi_STT/releases/latest"><img src="https://img.shields.io/github/v/release/ForLess01/Nuvi_STT?label=release&color=B89BFF&labelColor=0F1116" alt="Latest release"></a>
   <a href="https://github.com/ForLess01/Nuvi_STT/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ForLess01/Nuvi_STT/ci.yml?branch=main&label=tests&labelColor=0F1116" alt="Tests"></a>
-  <img src="https://img.shields.io/badge/macOS-26%2B-B89BFF?labelColor=0F1116" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/macOS-15%2B-B89BFF?labelColor=0F1116" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-B89BFF?labelColor=0F1116" alt="Apple Silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-B89BFF?labelColor=0F1116" alt="MIT license"></a>
 </p>
@@ -27,13 +27,13 @@ Your voice is transcribed on the Mac and never sent anywhere.
 
 - **Private.** No account, no server, no telemetry. The speech models run on your Mac.
 - **Fast.** The recommended model transcribes 10 seconds of speech in 0.07 s on an M5 Pro.
-- **It listens to more than you.** It can also write what a call, a video or a podcast says.
+- **It listens to more than you.** It can also transcribe a call, a video, a podcast, or drop-in audio and video files.
 - **Native and small.** Swift, AppKit, SwiftUI and Metal, in a 5 MB download.
 - **Free and open source**, with the interface in English and Spanish.
 
 ## Install
 
-You need a Mac with **Apple Silicon** and **macOS 26 or later**.
+You need a Mac with **Apple Silicon** and **macOS 15 Sequoia or later**. Parakeet and WhisperKit run natively on macOS 15+; Apple's built-in `SpeechAnalyzer` engine and on-device AI polish (`FoundationModels`) require **macOS 26**.
 
 ### With Homebrew
 
@@ -57,7 +57,7 @@ brew install --cask nuvi
 
 ### From source
 
-You need Xcode with the macOS 26 SDK and an Apple Development certificate in your keychain.
+You need Xcode with the macOS 26 SDK and an Apple Development certificate in your keychain. The built app runs on macOS 15 Sequoia or later.
 
 ```bash
 git clone https://github.com/ForLess01/Nuvi_STT.git
@@ -70,17 +70,20 @@ The [development guide](docs/development.md) explains signing and how to replace
 
 ## First dictation
 
-1. **Open Nuvi** and click its icon in the menu bar. It has no Dock icon.
-2. **Choose a model.** Nuvi starts with Apple's own speech engine. For the recommended one, open
-   **Settings → Models library**, and choose **Download** and then **Use** on **Parakeet Ultra**.
-3. **Put the cursor** where you want to write, in any app.
-4. **Press ⌥ Space, speak, and press it again.** macOS asks for the permissions the first time.
+<p align="center">
+  <img src="docs/assets/onboarding.gif" alt="Nuvi's three-step setup guide: permissions, Parakeet Ultra model download, and trying Push to Talk with fn" width="85%">
+</p>
+
+1. **Open Nuvi** — a three-step setup guide walks you through Microphone and Accessibility permissions, downloading **Parakeet Ultra** (or using Apple's built-in engine on macOS 26+), enabling **hold `fn` to talk** and **Launch at login**, and testing your first dictation right inside the window. You can reopen it anytime from **Settings → Home → Setup guide**.
+2. **Put the cursor** where you want to write, in any app.
+3. **Hold `fn` (or press ⌥ Space), speak, and let go.** The text appears right at the cursor.
 
 | Shortcut | What it does |
 | --- | --- |
 | **⌥ Space** | Starts and finishes a dictation |
-| **Push to talk** | Hold to record, let go to finish. Off until you choose a key, such as `fn` |
+| **Push to talk** | Hold to record, let go to finish. One click to enable `fn` in the setup guide |
 | **⌥⇧K** | Changes to the next mode |
+| **⌘T** | Opens audio & video file transcription (from the menu) |
 | **Esc** | Cancels the recording |
 
 Change them in **Settings → Configuration → Keyboard Shortcuts**.
@@ -121,6 +124,22 @@ Create yours in **Settings → Modes** with a prefix, a suffix, the capitals and
 `- [ ] `, for example, turns what you say into a Markdown task. A mode can also turn on by itself when you
 write in the app you choose, so your chat always gets **Message**.
 
+### Clean up fillers and polish on device
+
+<p align="center">
+  <img src="docs/assets/polish.gif" alt="Smart mode configuration with filler removal, on-device AI rewrite prompt, and voice snippets" width="85%">
+</p>
+
+Any mode can strip verbal fillers automatically (*"um"*, *"uh"*, *"like"*, *"you know"*, *"eh"*, *"o sea"*, *"este"*) before inserting text. On **macOS 26**, you can also add an **on-device AI prompt** powered by Apple's `FoundationModels` — or pick one of the built-in smart templates (**Clean speech**, **Professional email**, **Bullet points**) — so rough speech turns into polished prose without ever leaving your Mac.
+
+### Transcribe audio and video files
+
+<p align="center">
+  <img src="docs/assets/files.gif" alt="Dropping an audio file into Transcribe File, tracking progress, and copying or exporting .txt and .srt" width="85%">
+</p>
+
+Click the waveform button in the menu bar popup (`⌘T`) and drop any `.m4a`, `.mp3`, `.wav`, `.mp4`, or `.mov` file. Nuvi decodes and transcribes it locally with your active model and mode, shows live progress, and lets you copy the result or export `.txt` and `.srt` subtitles.
+
 ### See the text while you speak
 
 <p align="center">
@@ -143,24 +162,27 @@ make you wait an hour more; with Whisper, one recording lasts up to an hour.
 
 Tell the other people when you transcribe a call: in many places the law requires it.
 
-### Teach it your words
+### Teach it your words and voice snippets
 
-If a name is always heard wrong, add it in **Settings → Vocabulary**. It only replaces whole words.
+In **Settings → Vocabulary**, add whole-word **Replacements** for names or technical terms that are often heard wrong, or define **Voice Snippets** — short spoken triggers that expand into full addresses, signatures, or multi-line blocks.
 
-| Heard | Replace with | You get |
+| Type | Spoken trigger | Inserted text |
 | --- | --- | --- |
-| `git hub` | `GitHub` | Push it to **GitHub** before lunch. |
-| `nubi` | `Nuvi` | **Nuvi** wrote this. |
+| Replacement | `git hub` | `GitHub` |
+| Replacement | `nubi` | `Nuvi` |
+| Voice Snippet | `my email` | `alex@example.com` |
+| Voice Snippet | `sign off` | `Best regards,`<br>`Alex` |
 
 ### And also
 
 | You want to… | Do this |
 | --- | --- |
-| Speak in one language and write in another | **Translation** (beta), with Apple's translator: English, Spanish, Portuguese, French, German or Italian |
+| Speak in one language and write in another | **Translation** (beta, macOS 26+), with Apple's translator: English, Spanish, Portuguese, French, German or Italian |
 | Dictate with free hands | **Auto-stop on silence** finishes when you stop speaking |
 | Limit how long it listens | The **Timer** counts down from 30 seconds to 10 minutes and then finishes |
 | Not hear the music while you speak | The rest of the sound fades out and comes back at the end |
-| Recover something you dictated | **Recent Transcriptions**, in the menu, or **Settings → History** |
+| Re-insert something you dictated | Click any item in **Recent Transcriptions** to insert it directly at the cursor (or copy it if no text field is focused) |
+| Keep Nuvi ready after restarts | Enable **Launch at login** during setup or in **Settings → Configuration** |
 
 ## Models
 
@@ -197,8 +219,8 @@ model. A few tenths of difference may be chance, and an older Mac takes longer.
 - **Parakeet** detects the language by itself, even if you change it between dictations. Nuvi asks it for the
   Latin alphabet, so the four of its 25 languages that use another one (Bulgarian, Greek, Russian and
   Ukrainian) are not supported yet.
-- **Whisper and Apple's engine** use the one in **Settings → Configuration → Language**: English, Spanish,
-  Portuguese, French, German or Italian. Whisper knows 99, but Nuvi does not offer the rest yet.
+- **Whisper** supports **Auto-detect** across 99 languages as well as 36 explicit languages in **Settings → Configuration → Language**.
+- **Apple's engine** (`SpeechAnalyzer`, macOS 26+) uses the selected language, or your Mac's system language when set to Auto-detect.
 
 <details>
 <summary><strong>The four options of Settings → Configuration → Engine</strong></summary>
