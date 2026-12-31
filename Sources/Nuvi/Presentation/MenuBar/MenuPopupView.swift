@@ -27,6 +27,9 @@ struct MenuPopupView: View {
 
             Divider()
             HStack(spacing: 4) {
+                FooterButton(title: copy.transcribeFile, image: "waveform.badge.plus", key: "t") {
+                    model.openFileTranscription()
+                }
                 Spacer()
                 FooterButton(title: copy.settings, image: "gearshape.fill", key: ",") { model.openSettings() }
                 FooterButton(title: copy.quit, image: "power", key: "q") { model.quit() }

@@ -23,7 +23,7 @@ struct PillView: View {
         .padding(.trailing, 18)
         .padding(.vertical, 10)
         .background(NuviSurface.glassDim, in: .capsule)
-        .glassEffect(.regular, in: .capsule)
+        .modifier(PillCapsuleGlass())
         .background { PillMist(sound: mistSound) }
         .fixedSize()
         .onGeometryChange(for: CGSize.self) {
@@ -283,5 +283,15 @@ private struct CheckmarkPath: Shape {
         path.addLine(to: CGPoint(x: rect.width * 0.44, y: rect.height * 0.74))
         path.addLine(to: CGPoint(x: rect.width * 0.80, y: rect.height * 0.30))
         return path
+    }
+}
+
+private struct PillCapsuleGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            content.background(.ultraThinMaterial, in: Capsule())
+        }
     }
 }

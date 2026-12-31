@@ -102,10 +102,10 @@ public final class WhisperKitEngine: TranscriptionEngine, @unchecked Sendable {
         private var pipe: WhisperKit?
         private var modelSnapshot: ModelReadSnapshot?
         private var preparedModelID: String?
-        private var languageCode: String = "es"
+        private var languageCode: String? = "es"
 
         public func prepare(locale: Locale) async throws {
-            languageCode = locale.language.languageCode?.identifier ?? "es"
+            languageCode = TranscriptionLocaleCatalog.whisperLanguageCode(for: locale.identifier)
             let modelID = modelName
             if pipe != nil, modelSnapshot != nil, preparedModelID == modelID { return }
             do {

@@ -84,6 +84,9 @@ final class SpeechAnalyzerEngineTests: XCTestCase {
     }
 
     func testAnalyzerBridgeAcceptsIntegerPCMWithoutDeprecatedBufferReadback() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("AnalyzerInput requires macOS 26 or later")
+        }
         // AnalyzerInput.data(from:) traps on the old Float32 fixture on macOS 27.
         // Queue policy is tested above with the original PCM buffers; this covers
         // the framework boundary without its deprecated buffer reconstruction.

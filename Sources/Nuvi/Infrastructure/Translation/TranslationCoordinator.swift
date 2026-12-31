@@ -31,6 +31,7 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
                 cancel: () -> Void
             )
 
+        @available(macOS 26.0, *)
         static let live = DirectBackend(
             checkAvailability: { source, target in
                 let availability = LanguageAvailability()
@@ -74,7 +75,10 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
     private let directBackend: DirectBackend?
 
     static func live() -> TranslationCoordinator {
-        TranslationCoordinator(directBackend: .live)
+        if #available(macOS 26.0, *) {
+            return TranslationCoordinator(directBackend: .live)
+        }
+        return TranslationCoordinator(directBackend: nil)
     }
 
     init(
@@ -135,7 +139,11 @@ final class TranslationCoordinator: ObservableObject, TextTranslating {
         await perform(
             prepare: { try await session.prepareTranslation() },
             translate: { try await session.translate($0).targetText },
-            cancel: { session.cancel() })
+            cancel: {
+                if #available(macOS 26.0, *) {
+                    session.cancel()
+                }
+            })
     }
 
     /// Injectable operations exercise deadlines and cancellation without language downloads.

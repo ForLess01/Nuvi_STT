@@ -181,6 +181,28 @@ public final class SettingsStore: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.hasAcknowledgedLiveMode) }
     }
 
+    public var hasCompletedOnboarding: Bool {
+        get { defaults.bool(forKey: Keys.hasCompletedOnboarding) }
+        set { defaults.set(newValue, forKey: Keys.hasCompletedOnboarding) }
+    }
+
+    /// True only on a genuinely fresh install. Existing users who already have
+    /// saved engine, model, shortcut, or Live preferences skip automatic
+    /// onboarding on upgrade.
+    public var shouldShowOnboardingOnLaunch: Bool {
+        if hasCompletedOnboarding { return false }
+        let hasExistingSetup =
+            defaults.object(forKey: Keys.engine) != nil
+            || defaults.object(forKey: Keys.selectedModelID) != nil
+            || defaults.object(forKey: Keys.hasAcknowledgedLiveMode) != nil
+            || defaults.data(forKey: "nuvi.sc.ptt") != nil
+        if hasExistingSetup {
+            hasCompletedOnboarding = true
+            return false
+        }
+        return true
+    }
+
     public var silenceDetectionEnabled: Bool {
         get { defaults.bool(forKey: Keys.silenceDetectionEnabled) }
         set { defaults.set(newValue, forKey: Keys.silenceDetectionEnabled) }
@@ -231,9 +253,15 @@ public final class SettingsStore: @unchecked Sendable {
     }
 
     public var enginePreference: EnginePreference {
-        // Default to the native engine: reliable, no downloads. WhisperKit (and
-        // the hybrid that can fall back to it) are opt-in from Settings.
-        get { EnginePreference(rawValue: defaults.string(forKey: Keys.engine) ?? "") ?? .speechAnalyzer }
+        // Default to the native engine on macOS 26+ (reliable, no downloads),
+        // or Parakeet on macOS 15 where SpeechAnalyzer is unavailable.
+        get {
+            if let saved = EnginePreference(rawValue: defaults.string(forKey: Keys.engine) ?? "") {
+                return saved
+            }
+            if #available(macOS 26.0, *) { return .speechAnalyzer }
+            return .parakeet
+        }
         set {
             updateTranscriptionConfiguration(
                 TranscriptionConfiguration(engine: newValue, modelID: selectedModelID)
@@ -309,6 +337,7 @@ public final class SettingsStore: @unchecked Sendable {
         // could not stream. Every user must see the corrected engine-specific
         // resource notice once.
         static let hasAcknowledgedLiveMode = "nuvi.hasAcknowledgedLiveModeV2"
+        static let hasCompletedOnboarding = "nuvi.hasCompletedOnboarding"
         static let silenceDetectionEnabled = "nuvi.silenceDetectionEnabled"
         static let silenceDurationThreshold = "nuvi.silenceDurationThreshold"
         static let listeningTimer = "nuvi.listeningTimer"

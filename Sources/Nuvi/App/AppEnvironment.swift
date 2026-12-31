@@ -21,6 +21,8 @@ final class AppEnvironment {
     let updates: AppUpdateService
     private let updateNotifications: AppUpdateNotificationAdapter
     private let settingsWindow: SettingsWindowController
+    private let onboardingWindow = OnboardingWindowController()
+    private let fileTranscriptionWindow = FileTranscriptionWindowController()
     private var hotkeyManager: HotkeyManager?
     private var escHotkey: GlobalHotkey?
     private var cancellables = Set<AnyCancellable>()
@@ -58,6 +60,7 @@ final class AppEnvironment {
             history: .shared,
             vocabulary: .shared,
             modes: .shared,
+            textPolisher: OnDeviceTextPolisher(),
             textTranslator: translation,
             engineConfigurationID: configuration.identity)
         self.translation = translation
@@ -87,8 +90,14 @@ final class AppEnvironment {
     }
 
     func start() {
-        // Ask for Accessibility up front (needed to paste into the focused app).
-        TextInjector.ensureAccessibilityPermission()
+        settingsWindow.onOpenOnboarding = { [weak self] in self?.onboardingWindow.show() }
+
+        let showOnboarding = SettingsStore.shared.shouldShowOnboardingOnLaunch
+        if !showOnboarding {
+            // Ask for Accessibility up front only for returning users; first-run
+            // users grant permissions with context inside the onboarding guide.
+            TextInjector.ensureAccessibilityPermission()
+        }
 
         statusItem.onToggle = { [weak self] in self?.controller.toggle() }
         statusItem.onSelectRecent = { [weak self] text in
@@ -96,6 +105,7 @@ final class AppEnvironment {
                 await self?.controller.insertRecent(text)
             }
         }
+        statusItem.onOpenFileTranscription = { [weak self] in self?.fileTranscriptionWindow.show() }
         statusItem.onOpenSettings = { [weak self] in self?.settingsWindow.show() }
         statusItem.onOpenModes = { [weak self] in self?.settingsWindow.show(.modes) }
         statusItem.onQuit = { NSApp.terminate(nil) }
@@ -112,6 +122,10 @@ final class AppEnvironment {
         prewarmCurrentEngineIfLocallyReady()
         updates.start()
         observeUpdateLifecycle()
+
+        if showOnboarding {
+            onboardingWindow.show()
+        }
     }
 
     func shutdown() {

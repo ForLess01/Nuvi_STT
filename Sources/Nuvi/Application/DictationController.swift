@@ -311,6 +311,7 @@ public final class DictationController: ObservableObject {
     private let textInjector: TextInserting
     private let liveTextInjector: LiveTextInserting
     private let copyToClipboard: @MainActor (String) -> Bool
+    private let textPolisher: TextPolishing
     private let textTranslator: TextTranslating
     private let translationTarget: () -> TranslationTarget
     private let deliveryMode: () -> DictationDeliveryMode
@@ -355,6 +356,7 @@ public final class DictationController: ObservableObject {
             NSPasteboard.general.clearContents()
             return NSPasteboard.general.setString(text, forType: .string)
         },
+        textPolisher: TextPolishing = PassthroughTextPolisher(),
         textTranslator: TextTranslating = PassthroughTextTranslator(),
         translationTarget: @escaping () -> TranslationTarget = {
             SettingsStore.shared.translationTarget
@@ -388,6 +390,7 @@ public final class DictationController: ObservableObject {
             textInjector: textInjector,
             liveTextInjector: liveTextInjector,
             copyToClipboard: copyToClipboard,
+            textPolisher: textPolisher,
             textTranslator: textTranslator,
             translationTarget: translationTarget,
             deliveryMode: deliveryMode,
@@ -413,6 +416,7 @@ public final class DictationController: ObservableObject {
             NSPasteboard.general.clearContents()
             return NSPasteboard.general.setString(text, forType: .string)
         },
+        textPolisher: TextPolishing = PassthroughTextPolisher(),
         textTranslator: TextTranslating = PassthroughTextTranslator(),
         translationTarget: @escaping () -> TranslationTarget = {
             SettingsStore.shared.translationTarget
@@ -448,6 +452,7 @@ public final class DictationController: ObservableObject {
         self.textInjector = textInjector
         self.liveTextInjector = liveTextInjector ?? SystemLiveTextInjector()
         self.copyToClipboard = copyToClipboard
+        self.textPolisher = textPolisher
         self.textTranslator = textTranslator
         self.translationTarget = translationTarget
         self.deliveryMode = deliveryMode
@@ -984,7 +989,14 @@ public final class DictationController: ObservableObject {
         let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let mode = modes.effectiveMode(frontmostBundleID: frontmost)
         let transformed = mode.transform(trimmed, vocabulary: vocabulary)
-        let output = try await textTranslator.translate(transformed, to: translationTarget())
+        let polished: String
+        if mode.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            polished = transformed
+        } else {
+            polished = await textPolisher.polish(transformed, instruction: mode.aiPrompt)
+            guard ownsSession(id), !Task.isCancelled else { throw CancellationError() }
+        }
+        let output = try await textTranslator.translate(polished, to: translationTarget())
         guard ownsSession(id), !Task.isCancelled else { throw CancellationError() }
 
         NuviLog.write("Nuvi/session: delivering text, characters=\(output.count)")

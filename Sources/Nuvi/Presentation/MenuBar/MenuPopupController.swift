@@ -31,11 +31,24 @@ final class MenuPopupController {
         // it would resize the window by itself in the middle of a layout pass.
         let container = NSView()
         container.addSubview(hosting)
-        let glass = NSGlassEffectView()
-        glass.style = .regular
-        glass.cornerRadius = NuviSurface.cornerRadius
-        glass.contentView = container
-        panel.contentView = glass
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            glass.cornerRadius = NuviSurface.cornerRadius
+            glass.contentView = container
+            panel.contentView = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .hudWindow
+            effect.blendingMode = .behindWindow
+            effect.state = .active
+            effect.wantsLayer = true
+            effect.layer?.cornerRadius = NuviSurface.cornerRadius
+            effect.layer?.masksToBounds = true
+            container.autoresizingMask = [.width, .height]
+            effect.addSubview(container)
+            panel.contentView = effect
+        }
 
         relay.changed = { [weak self] in
             DispatchQueue.main.async { self?.layoutIfVisible() }

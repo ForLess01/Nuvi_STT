@@ -9,6 +9,7 @@ final class SettingsWindowController {
     private var window: NSWindow?
     private let updates: AppUpdateService
     private let navigation = SettingsNavigation()
+    var onOpenOnboarding: (() -> Void)?
 
     init(updates: AppUpdateService) {
         self.updates = updates
@@ -23,7 +24,12 @@ final class SettingsWindowController {
             return
         }
 
-        let hosting = NSHostingController(rootView: SettingsView(updates: updates, navigation: navigation))
+        let hosting = NSHostingController(
+            rootView: SettingsView(
+                updates: updates,
+                navigation: navigation,
+                onOpenOnboarding: { [weak self] in self?.onOpenOnboarding?() }
+            ))
         let window = NSWindow(contentViewController: hosting)
         window.title = "Nuvi Settings"
         // The sidebar's glass runs the full height of the window, under the buttons.

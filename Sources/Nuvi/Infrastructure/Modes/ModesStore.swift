@@ -19,9 +19,9 @@ public enum TextFormatting: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// A dictation context profile. Post-processing only (no LLM): applies optional
-/// vocabulary, a formatting transform, and a prefix/suffix. Can auto-activate
-/// when a given app is frontmost.
+/// A dictation context profile: applies optional vocabulary, filler-word
+/// cleanup, a formatting transform, optional on-device AI polishing, and a
+/// prefix/suffix. Can auto-activate when a given app is frontmost.
 public struct Mode: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID
     public var name: String
@@ -32,6 +32,10 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
     public var autoActivateBundleID: String?
     /// Takes the period off the end, as people write in a chat.
     public var dropsFinalPeriod: Bool
+    /// Deterministically strips spoken filler words ("um", "uh", "eh", "mmm").
+    public var removesFillerWords: Bool
+    /// Optional instruction for Apple's on-device FoundationModels rewriter.
+    public var aiPrompt: String
 
     public init(
         id: UUID = UUID(),
@@ -41,7 +45,9 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         suffix: String = "",
         useVocabulary: Bool = true,
         autoActivateBundleID: String? = nil,
-        dropsFinalPeriod: Bool = false
+        dropsFinalPeriod: Bool = false,
+        removesFillerWords: Bool = false,
+        aiPrompt: String = ""
     ) {
         self.id = id
         self.name = name
@@ -51,6 +57,8 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         self.useVocabulary = useVocabulary
         self.autoActivateBundleID = autoActivateBundleID
         self.dropsFinalPeriod = dropsFinalPeriod
+        self.removesFillerWords = removesFillerWords
+        self.aiPrompt = aiPrompt
     }
 
     public init(from decoder: Decoder) throws {
@@ -64,6 +72,8 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         autoActivateBundleID = try values.decodeIfPresent(String.self, forKey: .autoActivateBundleID)
         // Versions before 2.5.1 did not save it.
         dropsFinalPeriod = try values.decodeIfPresent(Bool.self, forKey: .dropsFinalPeriod) ?? false
+        removesFillerWords = try values.decodeIfPresent(Bool.self, forKey: .removesFillerWords) ?? false
+        aiPrompt = try values.decodeIfPresent(String.self, forKey: .aiPrompt) ?? ""
     }
 
     public static let `default` = Mode(name: "Default")
@@ -80,6 +90,33 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         ]
     }
 
+    /// Optional smart templates offered from the "Add mode" menu.
+    static func smartTemplates(in language: AppLanguage) -> [Mode] {
+        func text(_ en: String, _ es: String) -> String { language == .spanish ? es : en }
+        return [
+            Mode(
+                name: text("Clean speech", "Habla limpia"),
+                removesFillerWords: true
+            ),
+            Mode(
+                name: text("Professional email", "Correo profesional"),
+                removesFillerWords: true,
+                aiPrompt: text(
+                    "Rewrite this dictation as a concise, clear professional email in the same language.",
+                    "Reescribe este dictado como un correo profesional claro y conciso en el mismo idioma."
+                )
+            ),
+            Mode(
+                name: text("Bullet points", "Puntos clave"),
+                removesFillerWords: true,
+                aiPrompt: text(
+                    "Turn this dictation into concise Markdown bullet points in the same language.",
+                    "Convierte este dictado en viñetas concisas en Markdown en el mismo idioma."
+                )
+            )
+        ]
+    }
+
     /// What the mode does to the text, for the menu.
     func summary(in language: AppLanguage) -> String {
         func text(_ en: String, _ es: String) -> String { language == .spanish ? es : en }
@@ -90,6 +127,10 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         }
         var parts: [String] = []
         if formatting != .none { parts.append(formatting.label(in: language)) }
+        if removesFillerWords { parts.append(text("no fillers", "sin muletillas")) }
+        if !aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append(text("on-device AI", "IA local"))
+        }
         if dropsFinalPeriod { parts.append(text("no final period", "sin punto final")) }
         if !prefix.isEmpty { parts.append(text("starts with ", "empieza con ") + shown(prefix)) }
         if !suffix.isEmpty { parts.append(text("ends with ", "termina con ") + shown(suffix)) }
@@ -100,11 +141,12 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         return parts.joined(separator: ", ")
     }
 
-    /// Run the transcript through this mode's pipeline.
+    /// Run the transcript through this mode's deterministic pipeline.
     @MainActor
     public func transform(_ text: String, vocabulary: VocabularyStore) -> String {
         var result = text
         if useVocabulary { result = vocabulary.apply(to: result) }
+        if removesFillerWords { result = Self.stripFillerWords(result) }
 
         switch formatting {
         case .none: break
@@ -116,6 +158,40 @@ public struct Mode: Identifiable, Codable, Hashable, Sendable {
         if dropsFinalPeriod, result.count > 1, result.hasSuffix("."), !result.hasSuffix("..") { result.removeLast() }
 
         return prefix + result + suffix
+    }
+
+    /// Removes unambiguous spoken fillers (um, uh, eh, mmm, and comma-delimited
+    /// "este," / "o sea," / "you know,") while preserving real words.
+    public static func stripFillerWords(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        let startsCapitalized = text.first?.isUppercase == true
+        var result = text
+
+        let patterns = [
+            // Unambiguous hesitation sounds in Spanish and English.
+            #"(?<![\p{L}\p{N}_])(?:u+h+|u+m+|e+h+|e+m+|e+r+m+|h+m+m*|m+m+)(?![\p{L}\p{N}_])(?:[,;]+\s*)?"#,
+            // Discourse fillers only when separated by a comma/pause so real phrases stay intact.
+            #"(?:^|(?<=[\s,;.!?]))(?:este|o\s+sea|you\s+know),\s+"#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+                continue
+            }
+            let range = NSRange(result.startIndex..., in: result)
+            result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
+        }
+
+        // Normalize leftover spacing and punctuation after removals.
+        result = result.replacingOccurrences(of: #"\s+([,.;:!?])"#, with: "$1", options: .regularExpression)
+        result = result.replacingOccurrences(of: #"([,.;:!?])\s*,"#, with: "$1", options: .regularExpression)
+        result = result.replacingOccurrences(of: #"^[,\s;]+"#, with: "", options: .regularExpression)
+        result = result.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+        result = result.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if startsCapitalized, let first = result.first, first.isLowercase {
+            result = first.uppercased() + result.dropFirst()
+        }
+        return result
     }
 
     private static func sentenceCased(_ text: String) -> String {

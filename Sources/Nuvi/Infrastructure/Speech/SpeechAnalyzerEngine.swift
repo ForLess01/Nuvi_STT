@@ -27,15 +27,26 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
                     await SpeechAnalyzerEngine.requestSpeechRecognitionAuthorizationIfNeeded()
                 },
                 supportedLocales: {
-                    await SpeechTranscriber.supportedLocales
+                    if #available(macOS 26.0, *) {
+                        return await SpeechTranscriber.supportedLocales
+                    }
+                    return []
                 },
                 installedLocales: {
-                    await SpeechTranscriber.installedLocales
+                    if #available(macOS 26.0, *) {
+                        return await SpeechTranscriber.installedLocales
+                    }
+                    return []
                 },
                 reserve: { locale in
-                    _ = try await AssetInventory.reserve(locale: locale)
+                    if #available(macOS 26.0, *) {
+                        _ = try await AssetInventory.reserve(locale: locale)
+                    }
                 },
                 installMissingAsset: { locale in
+                    guard #available(macOS 26.0, *) else {
+                        throw TranscriptionError.engineUnavailable("Apple SpeechAnalyzer requires macOS 26 or later")
+                    }
                     let transcriber = SpeechAnalyzerEngine.makePreparationTranscriber(locale: locale)
                     let installationRequest = try await AssetInventory.assetInstallationRequest(
                         supporting: [transcriber]
@@ -75,6 +86,10 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
     }
 
     public func prepare(locale: Locale) async throws {
+        guard #available(macOS 26.0, *) else {
+            throw TranscriptionError.engineUnavailable("Apple SpeechAnalyzer requires macOS 26 or later")
+        }
+        let locale = TranscriptionLocaleCatalog.concreteLocale(for: locale.identifier)
         self.locale = locale
 
         let authorization = await preparationHooks.requestAuthorization()
@@ -125,6 +140,22 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
     }
 
     public func transcribe(
+        _ audio: AsyncStream<AVAudioPCMBuffer>,
+        reportingPartials: Bool
+    ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
+        guard #available(macOS 26.0, *) else {
+            return AsyncThrowingStream {
+                $0.finish(
+                    throwing: TranscriptionError.engineUnavailable(
+                        "Apple SpeechAnalyzer requires macOS 26 or later"
+                    ))
+            }
+        }
+        return transcribeOnMacOS26(audio, reportingPartials: reportingPartials)
+    }
+
+    @available(macOS 26.0, *)
+    private func transcribeOnMacOS26(
         _ audio: AsyncStream<AVAudioPCMBuffer>,
         reportingPartials: Bool
     ) -> AsyncThrowingStream<TranscriptionEvent, Error> {
@@ -265,6 +296,7 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
         return TranscriptionError.underlying(String(describing: error))
     }
 
+    @available(macOS 26.0, *)
     private static func makePreparationTranscriber(locale: Locale) -> SpeechTranscriber {
         SpeechTranscriber(
             locale: locale,
@@ -274,6 +306,7 @@ public final class SpeechAnalyzerEngine: TranscriptionEngine, @unchecked Sendabl
         )
     }
 
+    @available(macOS 26.0, *)
     private func makeTranscriber(volatile: Bool) -> SpeechTranscriber {
         SpeechTranscriber(
             locale: locale,

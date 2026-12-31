@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Nuvi",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS(.v15)],
     dependencies: [
         // Included fallback engine for Auto/WhisperKit modes. A true
         // SpeechAnalyzer-only build would need a separate manifest/target.

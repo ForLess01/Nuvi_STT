@@ -82,6 +82,7 @@ struct StatusMenuCopy: Equatable {
         )
     }
     var settings: String { text("Settings…", "Configuración…") }
+    var transcribeFile: String { text("Transcribe file…", "Transcribir archivo…") }
     var quit: String { text("Quit Nuvi", "Salir de Nuvi") }
     var historyDisabled: String { text("History is disabled", "El historial está desactivado") }
     var noRecentTranscriptions: String { text("No recent transcriptions", "No hay transcripciones recientes") }
@@ -283,6 +284,7 @@ final class StatusItemController: NSObject {
 
     var onToggle: (() -> Void)?
     var onSelectRecent: ((String) -> Void)?
+    var onOpenFileTranscription: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onOpenModes: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -300,6 +302,7 @@ final class StatusItemController: NSObject {
         super.init()
         model.onToggleDictation = { [weak self] in self?.toggleDictation() }
         model.onSelectRecent = { [weak self] text in self?.selectRecent(text) }
+        model.onOpenFileTranscription = { [weak self] in self?.onOpenFileTranscription?() }
         model.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         model.onOpenModes = { [weak self] in self?.onOpenModes?() }
         model.onQuit = { [weak self] in self?.onQuit?() }

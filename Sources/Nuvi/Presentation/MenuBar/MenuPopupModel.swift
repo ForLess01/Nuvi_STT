@@ -21,6 +21,7 @@ final class MenuPopupModel: ObservableObject {
     var onClose: (() -> Void)?
     var onToggleDictation: (() -> Void)?
     var onSelectRecent: ((String) -> Void)?
+    var onOpenFileTranscription: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onOpenModes: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -151,6 +152,11 @@ final class MenuPopupModel: ObservableObject {
 
     func liveDetail(_ copy: StatusMenuCopy) -> String {
         copy.liveDetail(for: settings.enginePreference, modelID: settings.selectedModelID)
+    }
+
+    func openFileTranscription() {
+        onClose?()
+        onOpenFileTranscription?()
     }
 
     func openSettings() {

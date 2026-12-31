@@ -38,6 +38,7 @@ final class SettingsNavigation: ObservableObject {
 struct SettingsView: View {
     @ObservedObject var updates: AppUpdateService
     @ObservedObject var navigation: SettingsNavigation
+    var onOpenOnboarding: (() -> Void)? = nil
     @ObservedObject private var loc = LocalizationStore.shared
 
     private func sectionName(_ s: SettingsSection) -> String {
@@ -102,7 +103,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var detail: some View {
         switch navigation.section {
-        case .home: HomePanel(updates: updates)
+        case .home: HomePanel(updates: updates, onOpenOnboarding: onOpenOnboarding)
         case .configuration: ConfigurationPanel(updates: updates)
         case .appearance: AppearancePanel()
         case .vocabulary: VocabularyPanel()
@@ -133,6 +134,7 @@ private struct PanelScaffold<Content: View>: View {
 
 private struct HomePanel: View {
     @ObservedObject var updates: AppUpdateService
+    var onOpenOnboarding: (() -> Void)? = nil
     @ObservedObject private var shortcuts = ShortcutsStore.shared
     @ObservedObject private var loc = LocalizationStore.shared
 
@@ -205,6 +207,22 @@ private struct HomePanel: View {
 
             SectionHeader(text: tr("Connect", "Conectar"))
             Card {
+                if let onOpenOnboarding {
+                    Button {
+                        onOpenOnboarding()
+                    } label: {
+                        SettingRow(
+                            title: tr("Setup guide", "Guía de configuración"),
+                            subtitle: tr("Review permissions, model, and Push to Talk", "Revisa permisos, modelo y Mantener para hablar")
+                        ) {
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    RowDivider()
+                }
                 Link(destination: URL(string: "https://github.com/forless01")!) {
                     SettingRow(title: "GitHub", subtitle: "@forless01") {
                         Image(systemName: "arrow.up.right")
@@ -251,20 +269,13 @@ private struct ConfigurationPanel: View {
     @ObservedObject private var shortcuts = ShortcutsStore.shared
     @ObservedObject private var loc = LocalizationStore.shared
 
-    private let localeCodes = ["es-ES", "es-419", "en-US", "en-GB", "pt-BR", "fr-FR", "de-DE", "it-IT"]
+    private var localeCodes: [String] {
+        let base = TranscriptionLocaleCatalog.locales(for: engine)
+        return base.contains(locale) ? base : [locale] + base
+    }
 
     private func localeName(_ code: String) -> String {
-        switch code {
-        case "es-ES": return tr("Spanish (Spain)", "Español (España)")
-        case "es-419": return tr("Spanish (Latin America)", "Español (Latinoamérica)")
-        case "en-US": return tr("English (US)", "Inglés (EE. UU.)")
-        case "en-GB": return tr("English (UK)", "Inglés (RU)")
-        case "pt-BR": return tr("Portuguese (Brazil)", "Portugués (Brasil)")
-        case "fr-FR": return tr("French", "Francés")
-        case "de-DE": return tr("German", "Alemán")
-        case "it-IT": return tr("Italian", "Italiano")
-        default: return code
-        }
+        TranscriptionLocaleCatalog.displayName(for: code, in: loc.language)
     }
 
     var body: some View {
@@ -525,11 +536,18 @@ private struct ConfigurationPanel: View {
     }
 
     private var languageSubtitle: String? {
-        engine == .parakeet
-            ? tr(
+        switch engine {
+        case .parakeet:
+            return tr(
                 "Parakeet detects the language by itself. Parakeet v2 only understands English.",
                 "Parakeet detecta el idioma por sí solo. Parakeet v2 solo entiende inglés.")
-            : nil
+        case .whisperKit:
+            return tr(
+                "Choose Auto-detect for any of Whisper's 99 languages, or pin a specific one.",
+                "Elige Detectar automáticamente para cualquiera de los 99 idiomas de Whisper, o fija uno.")
+        case .speechAnalyzer, .auto:
+            return nil
+        }
     }
 
     private var liveModeSubtitle: String {
@@ -992,32 +1010,42 @@ private struct VocabularyPanel: View {
     @ObservedObject private var store = VocabularyStore.shared
     @ObservedObject private var loc = LocalizationStore.shared
 
+    private var wordIndices: [Int] {
+        store.rules.indices.filter { !store.rules[$0].isSnippet }
+    }
+
+    private var snippetIndices: [Int] {
+        store.rules.indices.filter { store.rules[$0].isSnippet }
+    }
+
     var body: some View {
         PanelScaffold(title: tr("Vocabulary", "Vocabulario")) {
             Text(
                 tr(
-                    "Replace recognized words with the correct spelling — useful for names and jargon SpeechAnalyzer doesn't know.",
-                    "Reemplaza palabras reconocidas por su escritura correcta — útil para nombres y jerga que el motor no conoce.")
+                    "Fix spelling for names and jargon, or define voice snippets that expand spoken triggers into emails, links, or templates.",
+                    "Corrige nombres y jerga, o crea snippets por voz que expanden frases disparadoras en correos, enlaces o plantillas.")
             )
             .font(.system(size: 13))
             .foregroundStyle(.secondary)
 
             SectionHeader(text: tr("Replacements", "Reemplazos"))
             Card {
-                if store.rules.isEmpty {
+                if wordIndices.isEmpty {
                     Text(tr("No terms yet", "Aún no hay términos"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
                 } else {
-                    ForEach(Array($store.rules.enumerated()), id: \.element.id) { index, $rule in
-                        if index > 0 { RowDivider() }
+                    ForEach(Array(wordIndices.enumerated()), id: \.element) { pos, idx in
+                        if pos > 0 { RowDivider() }
                         HStack(spacing: 8) {
-                            TextField(tr("Heard", "Escuchado"), text: $rule.from).textFieldStyle(.roundedBorder)
+                            TextField(tr("Heard", "Escuchado"), text: $store.rules[idx].from).textFieldStyle(.roundedBorder)
                             Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                            TextField(tr("Replace with", "Reemplazar por"), text: $rule.to).textFieldStyle(.roundedBorder)
-                            RowIconButton(title: tr("Delete", "Eliminar"), symbol: "trash", role: .destructive) { store.delete(rule) }
+                            TextField(tr("Replace with", "Reemplazar por"), text: $store.rules[idx].to).textFieldStyle(.roundedBorder)
+                            RowIconButton(title: tr("Delete", "Eliminar"), symbol: "trash", role: .destructive) {
+                                store.delete(store.rules[idx])
+                            }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
@@ -1026,9 +1054,54 @@ private struct VocabularyPanel: View {
             }
 
             Button {
-                store.add()
+                store.add(isSnippet: false)
             } label: {
                 Label(tr("Add term", "Agregar término"), systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
+
+            SectionHeader(text: tr("Voice Snippets", "Snippets por voz"))
+            Card {
+                if snippetIndices.isEmpty {
+                    Text(
+                        tr(
+                            "Say a trigger phrase like “my email” or “meeting link” to expand it automatically.",
+                            "Di una frase disparadora como «mi correo» o «link de reunión» para expandirla automáticamente."
+                        )
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                } else {
+                    ForEach(Array(snippetIndices.enumerated()), id: \.element) { pos, idx in
+                        if pos > 0 { RowDivider() }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                TextField(tr("Trigger phrase (e.g. my email)", "Frase disparadora (ej. mi correo)"), text: $store.rules[idx].from)
+                                    .textFieldStyle(.roundedBorder)
+                                RowIconButton(title: tr("Delete", "Eliminar"), symbol: "trash", role: .destructive) {
+                                    store.delete(store.rules[idx])
+                                }
+                            }
+                            TextField(
+                                tr("Expanded text (supports multiple lines)", "Texto expandido (admite varias líneas)"),
+                                text: $store.rules[idx].to,
+                                axis: .vertical
+                            )
+                            .lineLimit(2...5)
+                            .textFieldStyle(.roundedBorder)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                    }
+                }
+            }
+
+            Button {
+                store.add(isSnippet: true)
+            } label: {
+                Label(tr("Add snippet", "Agregar snippet"), systemImage: "plus")
             }
             .buttonStyle(.bordered)
         }
@@ -1191,6 +1264,10 @@ private struct ModesPanel: View {
                 ForEach(Mode.starters(in: loc.language).dropFirst()) { starter in
                     Button("\(starter.name): \(starter.summary(in: loc.language))") { store.add(starter) }
                 }
+                Divider()
+                ForEach(Mode.smartTemplates(in: loc.language)) { template in
+                    Button("\(template.name): \(template.summary(in: loc.language))") { store.add(template) }
+                }
             } label: {
                 Label(tr("Add mode", "Agregar modo"), systemImage: "plus")
             }
@@ -1233,6 +1310,36 @@ private struct ModeEditor: View {
                 ) {
                     Toggle("", isOn: $mode.dropsFinalPeriod).labelsHidden()
                 }
+
+                RowDivider()
+                SettingRow(
+                    title: tr("Remove filler words", "Quitar muletillas"),
+                    subtitle: tr("Strips spoken pauses like um, uh, eh, and mmm", "Elimina pausas habladas como eh, em, mmm y um")
+                ) {
+                    Toggle("", isOn: $mode.removesFillerWords).labelsHidden()
+                }
+
+                RowDivider()
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(tr("On-device AI rewrite (optional)", "Reescritura con IA local (opcional)"))
+                            .font(.system(size: 13))
+                        Spacer()
+                        Text(
+                            OnDeviceTextPolisher.isAvailable
+                                ? tr("Apple Intelligence ready", "Apple Intelligence listo")
+                                : tr("Unavailable on this Mac", "No disponible en esta Mac")
+                        )
+                        .font(.system(size: 11))
+                        .foregroundStyle(OnDeviceTextPolisher.isAvailable ? NuviPalette.lavender : .secondary)
+                    }
+                    TextField(
+                        tr("e.g. Rewrite as a concise professional email", "ej. Reescribe como un correo profesional conciso"),
+                        text: $mode.aiPrompt
+                    )
+                    .textFieldStyle(.roundedBorder)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
 
                 RowDivider()
                 SettingRow(title: tr("Use vocabulary", "Usar vocabulario")) {
